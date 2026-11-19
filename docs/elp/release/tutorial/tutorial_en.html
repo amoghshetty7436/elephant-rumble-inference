@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Elephant Rumble Detector - Tutorial</title>
+<link rel="stylesheet" href="tutorial.css">
+</head>
+<body>
+
+<h1>Elephant Rumble Detector</h1>
+<p class="sub">Tutorial for Windows computers &middot; Elephant Listening Project &middot; November 2026</p>
+
+<p>This program listens to your sound recordings and finds <b>forest elephant rumbles</b>. For every recording it
+makes a <b>Raven selection table</b> with one box for each rumble it finds, so you can check them in Raven Pro.
+You don't need to know any programming. You double-click a file, choose your recordings in a window, and press
+<span class="btn">Start</span>.</p>
+
+<ol class="toc">
+  <li>Which detector should I use?</li>
+  <li>What you need</li>
+  <li>Install the detector (once)</li>
+  <li>Find rumbles</li>
+  <li>While it runs</li>
+  <li>What you get</li>
+  <li>Open the results in Raven Pro</li>
+  <li>Change the cut-off</li>
+  <li>If something goes wrong</li>
+</ol>
+
+<h2>1. Which detector should I use?</h2>
+<p>The window lets you choose between two detectors. Both were trained and tested on ELP's own hand-checked
+recordings.</p>
+<table>
+  <tr><th></th><th>Proposed approach <span class="small">(recommended)</span></th><th>FruitPunch improved model</th></tr>
+  <tr><td>How it works</td><td>Two sound models (AVES and Dasheng) listen to the recording. A third model then
+    looks at a picture of the sound (a spectrogram) around every possible rumble and checks it again.</td>
+    <td>One sound model (AVES) listens to the recording.</td></tr>
+  <tr><td>Rumbles found <span class="small">(test days, Sample A / Sample B)</span></td><td>81% / 92%</td><td>74% / 90%</td></tr>
+  <tr><td>Detections that are real rumbles</td><td>92% / 89%</td><td>88% / 83%</td></tr>
+  <tr><td>False alarms per hour</td><td>0.04 / 0.03 (0.07 on days with vehicles)</td><td>0.06 / 0.05 (0.15 on days with vehicles)</td></tr>
+  <tr><td>Time for 24 hours of 8 kHz sound, with a graphics card (see section 5)</td><td>about 17 seconds</td><td>about 13 seconds</td></tr>
+</table>
+<p><b>Use the proposed approach</b> unless you have a reason not to. It finds a few more rumbles and gives fewer
+false alarms to check. It takes a little longer, but on a computer with a graphics card the difference is small.
+The numbers come from ELP's test days at each detector's standard cut-off (see section 8).</p>
+
+<h2>2. What you need</h2>
+<ul>
+  <li>A <b>Windows</b> computer (Windows 10 or 11). An <b>NVIDIA graphics card</b> makes it much faster, but it also
+    works without one.</li>
+  <li>An <b>internet connection</b> the first time only, for the installation.</li>
+  <li>About <b>4 GB of free space</b> on the computer for the program.</li>
+  <li>Your recordings (<code>.wav</code>, <code>.flac</code>, <code>.aif</code> or <code>.aiff</code>, any sample
+    rate, any length). They can stay on the network drive (<code>L:</code>).</li>
+</ul>
+
+<h2>3. Install the detector (once per computer)</h2>
+<ol class="steps">
+  <li><b>Unzip the folder.</b> Right-click <code>ElephantRumbleDetector.zip</code>, choose <b>Extract All...</b>, and
+    choose a place on this computer, for example the Desktop. Don't run it from inside the zip, and don't run it
+    from the network drive.</li>
+  <li>Open the new <code>ElephantRumbleDetector</code> folder and double-click <b><code>1 - Install.bat</code></b>.
+    <br>If a blue box says <i>"Windows protected your PC"</i>, click <b>More info</b>, then <b>Run anyway</b>.</li>
+  <li><b>Wait 5 to 20 minutes.</b> A black window shows what is happening. It installs Python if needed, the
+    programs the detector uses, and the two sound models (about 700 MB). Then it tests both detectors.</li>
+  <li>When it says <b>INSTALLED</b>, press any key to close the window.</li>
+</ol>
+<div class="box warn"><span class="t">If it says "THE INSTALL DID NOT FINISH"</span>
+  <p>Check the internet connection and double-click <code>1 - Install.bat</code> again. It carries on where it
+  stopped. If it fails a second time, take a screenshot of the black window and send it to Bobbi Estabrook (bje37@cornell.edu) and Daniela Hedwig (dh646@cornell.edu).</p></div>
+<div class="box"><span class="t">Already had the older version installed?</span>
+  <p>Run <code>1 - Install.bat</code> of this new version once. It adds what the proposed approach needs.</p></div>
+
+<h2>4. Find rumbles</h2>
+<p>Double-click <b><code>2 - Find rumbles.bat</code></b>. After a few seconds the window opens. Fill it in from top to bottom:</p>
+<ol class="steps">
+  <li><b>Recordings.</b> Click <span class="btn">Folder...</span> and choose what to analyse. It can be a whole
+    deployment (a folder with one subfolder per site), one site folder, or a single recording
+    (<span class="btn">One file...</span>). You can also paste a path into the box.</li>
+  <li><b>Detector.</b> Leave <b>Proposed approach</b> selected, or choose the FruitPunch improved model (see
+    section 1).</li>
+  <li><b>Cut-off.</b> Leave it at the value marked <b>(standard)</b>, or pick a lower one to find more rumbles (and
+    get more false alarms), or a higher one for fewer false alarms. The grey text next to it says what that cut-off
+    gave on ELP's test days. See section 8.</li>
+  <li><b>Project and Deployment.</b> These are filled in for you from the recordings' folder. For
+    <code>L:\ELP\Projects\Nouabale\nn_sounds\nn_example_dep</code> they are <b>Nouabale</b> and
+    <b>nn_example_dep</b>. They are put into the names of the result tables, so results from different deployments
+    never get mixed up. Correct them if they are wrong.</li>
+  <li><b>Save results in.</b> It suggests a folder on your Desktop: <code>Rumble Results\&lt;deployment&gt;
+    (proposed)</code>. Keep it, or click <span class="btn">Folder...</span> to choose another place. It can be on the
+    network drive, but <b>not inside the recordings folder</b>.</li>
+  <li>Press <span class="btn">Start</span>.</li>
+</ol>
+<figure>
+  <img src="shots/2_window_filled_marked.png" alt="The detector's window, filled in">
+  <figcaption>The window with everything filled in. The red numbers match the steps above.</figcaption>
+</figure>
+<div class="box"><span class="t">Graphics card or processor?</span>
+  <p>The grey line under the results folder says which one will be used. On a computer with a graphics card you can
+  tick <b>Use the processor instead (slower)</b>, for example to check that the processor version works. When the
+  processor is used, a <b>Cores to use</b> box appears. Leave it at the maximum, or lower it (for example to half) to
+  keep the computer usable for other work while it runs.</p></div>
+
+<h2>5. While it runs</h2>
+<figure>
+  <img src="shots/3_window_running.png" alt="The window while the detector runs">
+  <figcaption>The detector at work: the first recording is done, the second one is being analysed.</figcaption>
+</figure>
+<ul>
+  <li><b>All recordings:</b> how many recordings and hours of sound are done, and about how long is left.</li>
+  <li><b>This recording:</b> the recording being analysed right now.</li>
+  <li>The white box at the bottom lists each finished recording and how many rumbles it found.</li>
+</ul>
+<div class="box warn"><span class="t">Keep the computer on</span>
+  <p>Keep it plugged in. The detector stops Windows from going to sleep, but don't shut the computer down and don't
+  let Windows Update restart it during a long run.</p></div>
+<h3>Stopping and carrying on</h3>
+<p>You can press <span class="btn">Stop</span> (or close the window) at any time. Finished recordings are kept.
+To carry on later, open the window again, choose <b>the same recordings, the same detector and the same results
+folder</b>, and press <span class="btn">Start</span>. It skips everything already done.</p>
+<p>It also looks after itself: if the network drive stops answering, it waits up to 10 minutes for it to come back,
+and if nothing moves for 20 minutes it restarts by itself where it was.</p>
+<h3>How long does it take?</h3>
+<p>It depends on the computer and on the recordings' <b>sample rate</b>. A 32 kHz recording is 4 times bigger than an
+8 kHz one, so it takes longer to read, above all from the network drive. Time for <b>24 hours of sound</b>:</p>
+<table>
+  <tr><th>Computer</th><th>Detector</th><th class="n">8 kHz recordings</th><th class="n">32 kHz recordings</th></tr>
+  <tr><td rowspan="2">With an NVIDIA graphics card (lab PC, RTX 4060), recordings on L:</td><td>Proposed approach</td><td class="n">about 17 s</td><td class="n">about 1 min*</td></tr>
+  <tr><td>FruitPunch improved</td><td class="n">about 13 s</td><td class="n">about 52 s</td></tr>
+  <tr><td rowspan="2">Processor only (4 cores), recordings on the computer</td><td>Proposed approach</td><td class="n">about 4 min</td><td class="n">about 4 to 5 min*</td></tr>
+  <tr><td>FruitPunch improved</td><td class="n">about 3 min</td><td class="n">about 3.5 min</td></tr>
+</table>
+<p class="small">Measured on ELP deployments (Nouabal&eacute; deployment 17 at 8 kHz, Dzanga deployment 10 at 32 kHz) and
+on test days. * Estimated from the other measurements. So one site for one month (30 days) takes about 10 minutes at
+8 kHz and 30 minutes at 32 kHz with a graphics card, and about 2 hours without one. A whole deployment of 40 sites
+over 3 months can take days without a graphics card, so use a computer with one for big jobs if you can.</p>
+
+<h2>6. What you get</h2>
+<p>When the window says <b>Finished</b>, click <span class="link">Open results folder</span> (bottom left) to see the results.</p>
+<p>The results folder has <b>the same subfolders as your recordings</b> (one per site), plus a folder called
+<b>All sites</b>. In the example, the project is <b>Nouabale</b> and the deployment is <b>nn_example_dep</b>:</p>
+<div class="tree">Rumble Results\nn_example_dep (proposed)\
+├─ <b>All sites\</b>
+│   ├─ <b>Nouabale_nn_example_dep_all_sites_rumbles.txt</b>   <span class="c">&larr; every site in one Raven table</span>
+│   ├─ Nouabale_nn_example_dep_nn03g_all_rumbles.txt      <span class="c">&larr; a copy of each site's table</span>
+│   └─ Nouabale_nn_example_dep_nn06a_all_rumbles.txt
+├─ nn03g_example\
+│   ├─ <b>Nouabale_nn_example_dep_nn03g_all_rumbles.txt</b>   <span class="c">&larr; one Raven table for the whole site</span>
+│   ├─ nn03g_20230825_134525.rumbles.txt               <span class="c">&larr; the table of one recording</span>
+│   └─ nn03g_20230825_134525.probs.npy, .events.npy     <span class="c">&larr; raw scores (don't open)</span>
+├─ nn06a_example\  <span class="c">(the same for the next site)</span>
+├─ <b>Nouabale_nn_example_dep_all_rumbles.csv</b>            <span class="c">&larr; every rumble in one list, for Excel</span>
+├─ ABOUT THESE RESULTS.txt     summary.md     summary.csv
+└─ run_log.txt     timings.csv     detector.json     failed.txt <span class="c">(only if a file could not be read)</span></div>
+<table>
+  <tr><th>File</th><th>What it is</th></tr>
+  <tr><td><code>&lt;project&gt;_&lt;deployment&gt;_&lt;site&gt;_all_rumbles.txt</code></td><td><b>One Raven table for a whole site</b>:
+    every rumble from all its recordings, one recording after another. Usually the one you want.</td></tr>
+  <tr><td><code>All sites\&lt;project&gt;_&lt;deployment&gt;_all_sites_rumbles.txt</code></td><td><b>Every site in one
+    table</b>, one site after another, with an extra <b>Site</b> column. Useful to see the whole deployment at
+    once.</td></tr>
+  <tr><td><code>&lt;project&gt;_&lt;deployment&gt;_all_rumbles.csv</code></td><td><b>Every rumble in one list for
+    Excel</b> (double-click it): site, recording, <b>date and clock time</b> (from the recording's file name), start
+    and end in the recording, and score.</td></tr>
+  <tr><td><code>summary.md</code> / <code>summary.csv</code></td><td>For each site: recordings done, hours of sound,
+    rumbles found and rumbles per day. <code>summary.csv</code> opens in Excel, <code>summary.md</code> in
+    Notepad.</td></tr>
+  <tr><td><code>&lt;recording&gt;.rumbles.txt</code></td><td>The Raven table of one recording.</td></tr>
+  <tr><td><code>failed.txt</code></td><td>Only there if some recordings could not be read, with the reason for each.</td></tr>
+  <tr><td><code>run_log.txt</code></td><td>Everything the window showed. Send it to Bobbi Estabrook or Daniela Hedwig (emails in section 9) if something goes wrong.</td></tr>
+</table>
+<p>The <b>Score</b> column in every table says how sure the detector is, from 0 to 1. Each box covers 5 to 250 Hz,
+so check the <b>times</b>, not the frequencies.</p>
+
+<h2>7. Open the results in Raven Pro</h2>
+<p><b>One recording:</b></p>
+<ol class="steps">
+  <li>In Raven Pro, choose <b>File &gt; Open Sound Files</b> and open the recording.</li>
+  <li>Choose <b>File &gt; Open Selection Table</b> and pick its <code>.rumbles.txt</code> file from the results folder.</li>
+</ol>
+<p><b>A whole site:</b></p>
+<ol class="steps">
+  <li>Choose <b>File &gt; Open Sound Files</b>, go to the site's folder of recordings, select <b>all</b> its
+    recordings (Ctrl+A), and open them <b>as one file sequence</b>.</li>
+  <li>Choose <b>File &gt; Open Selection Table</b> and pick the site's
+    <code>&lt;project&gt;_&lt;deployment&gt;_&lt;site&gt;_all_rumbles.txt</code>.</li>
+</ol>
+<p class="small">The tables are tab-separated text files, the same format as ELP's hand-made tables. Excel can open
+them too (right-click &gt; Open with &gt; Excel), but the <code>.csv</code> list is easier in Excel.</p>
+
+<h2>8. Change the cut-off</h2>
+<p>Every detection has a <b>Score</b>. The tables only keep detections whose score is at or above the
+<b>cut-off</b>. The standard cut-off is <b>0.87</b> for the proposed approach and <b>0.993</b> for the FruitPunch
+improved model. With these, each detector found 80% of the rumbles on ELP's validation days.</p>
+<ul>
+  <li>A <b>lower</b> cut-off (for example 0.5) finds <b>more rumbles</b>, but gives <b>more false alarms</b> to check.</li>
+  <li>A <b>higher</b> cut-off (for example 0.95) gives <b>fewer false alarms</b>, but <b>misses more rumbles</b>.</li>
+</ul>
+<p>You can choose the cut-off in two places: in the <b>Cut-off</b> box before you press <span class="btn">Start</span>
+(section 4), or afterwards with <span class="link">Change cut-off...</span> (below).</p>
+<div class="box good"><span class="t">You don't need to run the detector again</span>
+  <p>The detector saves every score, whatever the cut-off. Changing the cut-off afterwards only rewrites the tables
+  from those scores. It takes seconds and doesn't need the recordings or a graphics card.</p></div>
+<div class="box"><span class="t">Carrying on with another cut-off</span>
+  <p>If you stop a run and press <span class="btn">Start</span> again with a different cut-off, the window asks first.
+  If you say yes, the tables of the recordings already done are rewritten too, so the whole results folder always
+  uses one cut-off.</p></div>
+<h3>What each cut-off gives</h3>
+<p class="small">Found = share of the hand-marked rumbles the detector found. Real = share of its detections that were
+rumbles. Sample A: Nouabal&eacute;-Ndoki test days. Sample B: 2024's additional test days. Vehicle days have no
+elephants, so every detection there is a false alarm.</p>
+<div class="cols">
+<div>
+<table>
+  <caption>Proposed approach</caption>
+  <tr><th>Cut-off</th><th class="n">A: found / real</th><th class="n">B: found / real</th><th class="n">False alarms per hour (A)</th></tr>
+  <tr><td>0.3</td><td class="n">92% / 71%</td><td class="n">99% / 64%</td><td class="n">0.21</td></tr>
+  <tr><td>0.5</td><td class="n">90% / 80%</td><td class="n">98% / 73%</td><td class="n">0.13</td></tr>
+  <tr><td>0.7</td><td class="n">87% / 87%</td><td class="n">96% / 82%</td><td class="n">0.07</td></tr>
+  <tr><td>0.8</td><td class="n">84% / 90%</td><td class="n">94% / 86%</td><td class="n">0.05</td></tr>
+  <tr class="std"><td>0.87 (standard)</td><td class="n">81% / 92%</td><td class="n">92% / 89%</td><td class="n">0.04</td></tr>
+  <tr><td>0.9</td><td class="n">79% / 94%</td><td class="n">89% / 90%</td><td class="n">0.03</td></tr>
+  <tr><td>0.95</td><td class="n">74% / 95%</td><td class="n">82% / 94%</td><td class="n">0.02</td></tr>
+  <tr><td>0.99</td><td class="n">59% / 98%</td><td class="n">66% / 97%</td><td class="n">0.01</td></tr>
+</table>
+</div>
+<div>
+<table>
+  <caption>FruitPunch improved model</caption>
+  <tr><th>Cut-off</th><th class="n">A: found / real</th><th class="n">B: found / real</th><th class="n">False alarms per hour (A)</th></tr>
+  <tr><td>0.5</td><td class="n">92% / 20%</td><td class="n">98% / 14%</td><td class="n">2.10</td></tr>
+  <tr><td>0.8</td><td class="n">91% / 41%</td><td class="n">98% / 32%</td><td class="n">0.76</td></tr>
+  <tr><td>0.9</td><td class="n">89% / 57%</td><td class="n">97% / 46%</td><td class="n">0.39</td></tr>
+  <tr><td>0.95</td><td class="n">86% / 70%</td><td class="n">95% / 59%</td><td class="n">0.21</td></tr>
+  <tr><td>0.98</td><td class="n">81% / 81%</td><td class="n">93% / 74%</td><td class="n">0.10</td></tr>
+  <tr><td>0.99</td><td class="n">76% / 86%</td><td class="n">91% / 80%</td><td class="n">0.07</td></tr>
+  <tr class="std"><td>0.993 (standard)</td><td class="n">74% / 88%</td><td class="n">90% / 83%</td><td class="n">0.06</td></tr>
+  <tr><td>0.999</td><td class="n">65% / 95%</td><td class="n">85% / 92%</td><td class="n">0.02</td></tr>
+</table>
+</div>
+</div>
+
+
+<h3>Changing it afterwards, step by step</h3>
+<ol class="steps">
+  <li>Wait until the detector has finished (or press <span class="btn">Stop</span>).</li>
+  <li>Optional, but recommended: <b>make a copy of the results folder first</b> if you want to keep the tables at
+    the old cut-off too. In File Explorer, right-click the results folder, choose <b>Copy</b>, then right-click
+    an empty space and choose <b>Paste</b>. Changing the cut-off <b>replaces</b> the tables in the folder you choose.</li>
+  <li>In the detector's window, click <span class="link">Change cut-off...</span> (bottom right).</li>
+  <li>Under <b>Results folder</b>, click <span class="btn">Choose...</span> and select the results folder: the one that
+    has <code>summary.md</code> in it. The window says which detector made those results.</li>
+  <li>Under <b>New cut-off</b>, pick a value from the list or type any number between 0 and 1. The lines under it show
+    what that cut-off gave on ELP's test days: how many rumbles it found, how many detections were real, and how
+    many false alarms per hour.</li>
+  <li>Click <span class="btn">Rewrite the tables</span>. The window shows <i>"rewrote ... tables keeping Scores of at
+    least ..."</i> when it is done.</li>
+</ol>
+<figure class="small">
+  <img src="shots/5_cutoff_dialog.png" alt="The Change the cut-off window">
+  <figcaption>The <b>Change the cut-off</b> window, with 0.8 chosen for results of the proposed approach.</figcaption>
+</figure>
+<p>All the tables in the results folder are rewritten: each recording's table, each site's table, the
+<b>All sites</b> tables, the Excel list and <code>summary.md</code>. To go back, do the same again and choose the
+value marked <b>(standard)</b>.</p>
+
+<h2>9. If something goes wrong</h2>
+<table class="flow" style="font-size:9pt;line-height:1.35">
+  <tr><th>What you see</th><th>What to do</th></tr>
+  <tr><td>"The detector is not installed on this computer yet"</td><td>Run <code>1 - Install.bat</code> first (section 3).</td></tr>
+  <tr><td>"Can't find a folder or sound file at ..."</td><td>The path is wrong or the drive is not connected. Check that you
+    can open it in File Explorer, then choose it again.</td></tr>
+  <tr><td>"No sound files found there"</td><td>The folder has no <code>.wav</code>, <code>.flac</code> or <code>.aif</code>
+    files, not even in its subfolders.</td></tr>
+  <tr><td>"This results folder already has results of the ..."</td><td>One results folder holds the results of one detector
+    only. Choose another results folder for the other detector (the suggested name already ends with
+    <i>(proposed)</i> or <i>(FruitPunch improved)</i>).</td></tr>
+  <tr><td>The proposed approach can't be selected (greyed out)</td><td>Its model files are missing from the
+    <code>model\proposed</code> folder. Download the package again.</td></tr>
+  <tr><td>It says "processor" but the computer has a graphics card</td><td>Only NVIDIA cards are used. Update the card's
+    driver (nvidia.com/drivers), delete the <code>.venv</code> folder inside <code>ElephantRumbleDetector</code>, and run
+    <code>1 - Install.bat</code> again.</td></tr>
+  <tr><td>The computer is slow while it runs</td><td>Press <span class="btn">Stop</span>, lower <b>Cores to use</b>, and press
+    <span class="btn">Start</span> again. It carries on where it stopped.</td></tr>
+  <tr><td>Some recordings are listed in <code>failed.txt</code></td><td>The file is empty, damaged, was moved, or you have no
+    permission to read it (the reason is written next to it). Fix that, then press <span class="btn">Start</span> again with
+    the same folders: only the missing recordings are done.</td></tr>
+  <tr><td>Anything else</td><td>Email <code>run_log.txt</code> (or a screenshot) to Bobbi Estabrook, bje37@cornell.edu, and Daniela Hedwig, dh646@cornell.edu.</td></tr>
+</table>
+
+
+</body>
+</html>

@@ -1,0 +1,189 @@
+{
+ "name": "late_ens+efficientnet_b0_x5",
+ "title": "AVES and Dasheng, all 10 runs averaged + efficientnet_b0 checker (5 averaged)",
+ "stage": "late_ens",
+ "ctx": 8,
+ "rule": {
+  "on": 0.2,
+  "min_frames": 6,
+  "smooth": 9,
+  "gap": 3,
+  "score": "max"
+ },
+ "arch": "efficientnet_b0",
+ "combine": "geomean",
+ "heads": [
+  {
+   "encoder": "aves",
+   "file": "aves_head0.pth",
+   "kind": "final",
+   "dim": 768
+  },
+  {
+   "encoder": "aves",
+   "file": "aves_head1.pth",
+   "kind": "final",
+   "dim": 768
+  },
+  {
+   "encoder": "aves",
+   "file": "aves_head2.pth",
+   "kind": "final",
+   "dim": 768
+  },
+  {
+   "encoder": "aves",
+   "file": "aves_head3.pth",
+   "kind": "final",
+   "dim": 768
+  },
+  {
+   "encoder": "aves",
+   "file": "aves_head4.pth",
+   "kind": "final",
+   "dim": 768
+  },
+  {
+   "encoder": "dasheng",
+   "file": "dasheng_head0.pth",
+   "kind": "ctx",
+   "dim": 768
+  },
+  {
+   "encoder": "dasheng",
+   "file": "dasheng_head1.pth",
+   "kind": "ctx",
+   "dim": 768
+  },
+  {
+   "encoder": "dasheng",
+   "file": "dasheng_head2.pth",
+   "kind": "ctx",
+   "dim": 768
+  },
+  {
+   "encoder": "dasheng",
+   "file": "dasheng_head3.pth",
+   "kind": "ctx",
+   "dim": 768
+  },
+  {
+   "encoder": "dasheng",
+   "file": "dasheng_head4.pth",
+   "kind": "ctx",
+   "dim": 768
+  }
+ ],
+ "checkers": [
+  "efficientnet_b0_checker0.pth",
+  "efficientnet_b0_checker1.pth",
+  "efficientnet_b0_checker2.pth",
+  "efficientnet_b0_checker3.pth",
+  "efficientnet_b0_checker4.pth"
+ ],
+ "cut_off": 0.87,
+ "cut_off_85": 0.8,
+ "validation_score": [
+  0.0657777361429514,
+  0.0657777361429514,
+  0.0657777361429514,
+  0.0,
+  1
+ ],
+ "tests": {
+  "sampleB": {
+   "80": {
+    "per_run": [
+     {
+      "recall": 0.9175649968294229,
+      "precision": 0.8871527777777778,
+      "fp_per_hour": 0.033877338138595364
+     }
+    ],
+    "mean": {
+     "recall": 0.9175649968294229,
+     "precision": 0.8871527777777778,
+     "fp_per_hour": 0.033877338138595364
+    }
+   },
+   "85": {
+    "per_run": [
+     {
+      "recall": 0.9372225745085606,
+      "precision": 0.85828025477707,
+      "fp_per_hour": 0.046385893758999805
+     }
+    ],
+    "mean": {
+     "recall": 0.9372225745085606,
+     "precision": 0.85828025477707,
+     "fp_per_hour": 0.046385893758999805
+    }
+   }
+  },
+  "sampleA": {
+   "80": {
+    "per_run": [
+     {
+      "recall": 0.8045501551189245,
+      "precision": 0.9195876288659793,
+      "fp_per_hour": 0.037761360252413716
+     }
+    ],
+    "mean": {
+     "recall": 0.8045501551189245,
+     "precision": 0.9195876288659793,
+     "fp_per_hour": 0.037761360252413716
+    }
+   },
+   "85": {
+    "per_run": [
+     {
+      "recall": 0.8376421923474664,
+      "precision": 0.8954372623574145,
+      "fp_per_hour": 0.05325320035596806
+     }
+    ],
+    "mean": {
+     "recall": 0.8376421923474664,
+     "precision": 0.8954372623574145,
+     "fp_per_hour": 0.05325320035596806
+    }
+   }
+  },
+  "vehicle": {
+   "80": {
+    "per_run": [
+     {
+      "recall": NaN,
+      "precision": 0.0,
+      "fp_per_hour": 0.06949369059061607
+     }
+    ],
+    "mean": {
+     "recall": NaN,
+     "precision": 0.0,
+     "fp_per_hour": 0.06949369059061607
+    }
+   },
+   "85": {
+    "per_run": [
+     {
+      "recall": NaN,
+      "precision": 0.0,
+      "fp_per_hour": 0.13898738118123213
+     }
+    ],
+    "mean": {
+     "recall": NaN,
+     "precision": 0.0,
+     "fp_per_hour": 0.13898738118123213
+    }
+   }
+  }
+ },
+ "aves_final_model": "E2_ctx8_noise10_rand3000_gap0.5_hard0_augnone",
+ "exported": "2026-11-10 14:48",
+ "from": "L:\\ELP\\Detectors\\Other\\Amogh\\Dataset\\Configurations\\_round2",
+ "fake": false
+}

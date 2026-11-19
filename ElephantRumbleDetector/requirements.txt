@@ -1,5 +1,7 @@
-# PyTorch (torch + torchaudio) is installed by install.py (run by the Start file), which picks the build for the
-# computer's graphics card, or the processor-only build. These are the other packages:
+# PyTorch (torch + torchaudio) is installed by "1 - Install.bat", which picks the build for the
+# computer's graphics card, or the processor-only build. These are the other packages
+# (Dasheng itself is installed with --no-deps by the installer):
 numpy>=1.24,<2
 scipy>=1.10
 soundfile>=0.12
+einops>=0.6

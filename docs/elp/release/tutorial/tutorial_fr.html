@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Détecteur de grondements d'éléphants - Tutoriel</title>
+<link rel="stylesheet" href="tutorial.css">
+</head>
+<body>
+
+<h1>Détecteur de grondements d'éléphants</h1>
+<p class="sub">Tutoriel pour ordinateurs Windows &middot; Elephant Listening Project &middot; novembre 2026</p>
+
+<p>Ce programme écoute vos enregistrements sonores et trouve les <b>grondements (rumbles) d'éléphants de forêt</b>.
+Pour chaque enregistrement, il crée une <b>table de sélection Raven</b> avec une case pour chaque grondement trouvé,
+pour que vous puissiez les vérifier dans Raven Pro. Vous n'avez pas besoin de savoir programmer : vous double-cliquez
+sur un fichier, vous choisissez vos enregistrements dans une fenêtre, et vous appuyez sur
+<span class="btn">Start</span>.</p>
+
+<div class="box"><span class="t">La fenêtre du programme est en anglais</span>
+  <p>Ce tutoriel donne les mots anglais tels qu'ils apparaissent à l'écran (par exemple <span class="btn">Start</span>
+  = Démarrer, <span class="btn">Stop</span> = Arrêter, <span class="btn">Folder...</span> = Dossier...), avec leur
+  traduction.</p></div>
+
+<ol class="toc">
+  <li>Quel détecteur choisir ?</li>
+  <li>Ce dont vous avez besoin</li>
+  <li>Installer le détecteur (une fois)</li>
+  <li>Trouver les grondements</li>
+  <li>Pendant l'analyse</li>
+  <li>Les résultats</li>
+  <li>Ouvrir les résultats dans Raven Pro</li>
+  <li>Changer le seuil (cut-off)</li>
+  <li>En cas de problème</li>
+</ol>
+
+<h2>1. Quel détecteur choisir ?</h2>
+<p>La fenêtre permet de choisir entre deux détecteurs. Les deux ont été entraînés et testés sur des enregistrements
+vérifiés à la main par l'ELP.</p>
+<table>
+  <tr><th></th><th>Proposed approach <span class="small">(approche proposée, recommandée)</span></th><th>FruitPunch improved model <span class="small">(modèle FruitPunch amélioré)</span></th></tr>
+  <tr><td>Fonctionnement</td><td>Deux modèles sonores (AVES et Dasheng) écoutent l'enregistrement. Un troisième modèle
+    regarde ensuite une image du son (un spectrogramme) autour de chaque grondement possible et le vérifie à nouveau.</td>
+    <td>Un seul modèle sonore (AVES) écoute l'enregistrement.</td></tr>
+  <tr><td>Grondements trouvés <span class="small">(jours de test, échantillon A / B)</span></td><td>81 % / 92 %</td><td>74 % / 90 %</td></tr>
+  <tr><td>Détections qui sont de vrais grondements</td><td>92 % / 89 %</td><td>88 % / 83 %</td></tr>
+  <tr><td>Fausses alarmes par heure</td><td>0,04 / 0,03 (0,07 les jours avec véhicules)</td><td>0,06 / 0,05 (0,15 les jours avec véhicules)</td></tr>
+  <tr><td>Temps pour 24 heures de son à 8 kHz, avec une carte graphique (voir la section 5)</td><td>environ 17 secondes</td><td>environ 13 secondes</td></tr>
+</table>
+<p><b>Utilisez l'approche proposée</b>, sauf raison particulière. Elle trouve un peu plus de grondements et donne
+moins de fausses alarmes à vérifier. Elle est un peu plus lente, mais sur un ordinateur avec carte graphique la
+différence est faible. Les chiffres viennent des jours de test de l'ELP, au seuil standard de chaque détecteur
+(voir la section 8).</p>
+
+<h2>2. Ce dont vous avez besoin</h2>
+<ul>
+  <li>Un ordinateur <b>Windows</b> (Windows 10 ou 11). Une <b>carte graphique NVIDIA</b> le rend beaucoup plus
+    rapide, mais il fonctionne aussi sans.</li>
+  <li>Une <b>connexion internet</b>, seulement la première fois, pour l'installation.</li>
+  <li>Environ <b>4 Go d'espace libre</b> sur l'ordinateur pour le programme.</li>
+  <li>Vos enregistrements (<code>.wav</code>, <code>.flac</code>, <code>.aif</code> ou <code>.aiff</code>, à
+    n'importe quelle fréquence d'échantillonnage et de n'importe quelle durée). Ils peuvent rester sur le lecteur
+    réseau (<code>L:</code>).</li>
+</ul>
+
+<h2>3. Installer le détecteur (une fois par ordinateur)</h2>
+<ol class="steps">
+  <li><b>Décompressez le dossier.</b> Faites un clic droit sur <code>ElephantRumbleDetector.zip</code>, choisissez
+    <b>Extraire tout...</b> et choisissez un emplacement sur cet ordinateur, par exemple le Bureau. Ne le lancez pas
+    depuis l'intérieur du zip, ni depuis le lecteur réseau.</li>
+  <li>Ouvrez le nouveau dossier <code>ElephantRumbleDetector</code> et double-cliquez sur
+    <b><code>1 - Install.bat</code></b>.<br>Si une fenêtre bleue indique <i>« Windows a protégé votre ordinateur »</i>,
+    cliquez sur <b>Informations complémentaires</b>, puis sur <b>Exécuter quand même</b>.</li>
+  <li><b>Attendez 5 à 20 minutes.</b> Une fenêtre noire montre ce qui se passe. Elle installe Python si nécessaire,
+    les programmes utilisés par le détecteur et les deux modèles sonores (environ 700 Mo). Ensuite, elle teste les
+    deux détecteurs.</li>
+  <li>Quand elle affiche <b>INSTALLED</b> (installé), appuyez sur une touche pour fermer la fenêtre.</li>
+</ol>
+<div class="box warn"><span class="t">Si elle affiche « THE INSTALL DID NOT FINISH » (l'installation n'est pas terminée)</span>
+  <p>Vérifiez la connexion internet et double-cliquez à nouveau sur <code>1 - Install.bat</code>. Elle reprend là où
+  elle s'était arrêtée. Si elle échoue une deuxième fois, faites une capture d'écran de la fenêtre noire et
+  envoyez-la à Bobbi Estabrook (bje37@cornell.edu) et Daniela Hedwig (dh646@cornell.edu).</p></div>
+<div class="box"><span class="t">L'ancienne version était déjà installée ?</span>
+  <p>Lancez une fois <code>1 - Install.bat</code> de cette nouvelle version. Il ajoute ce dont l'approche proposée a
+  besoin.</p></div>
+
+<h2>4. Trouver les grondements</h2>
+<p>Double-cliquez sur <b><code>2 - Find rumbles.bat</code></b>. Après quelques secondes, la fenêtre s'ouvre. Remplissez-la de haut en bas :</p>
+<ol class="steps">
+  <li><b>Recordings (enregistrements).</b> Cliquez sur <span class="btn">Folder...</span> et choisissez ce qu'il faut
+    analyser : un déploiement entier (un dossier avec un sous-dossier par site), le dossier d'un seul site, ou un seul
+    enregistrement (<span class="btn">One file...</span>). Vous pouvez aussi coller un chemin dans la case.</li>
+  <li><b>Detector (détecteur).</b> Laissez <b>Proposed approach</b> sélectionné, ou choisissez le FruitPunch
+    improved model (voir la section 1).</li>
+  <li><b>Cut-off (seuil).</b> Laissez la valeur marquée <b>(standard)</b>, ou choisissez-en une plus basse pour trouver
+    plus de grondements (avec plus de fausses alarmes), ou plus haute pour moins de fausses alarmes. Le texte gris à
+    côté indique ce que ce seuil a donné sur les jours de test de l'ELP. Voir la section 8.</li>
+  <li><b>Project et Deployment (projet et déploiement).</b> Ils sont remplis automatiquement à partir du dossier des
+    enregistrements. Pour <code>L:\ELP\Projects\Nouabale\nn_sounds\nn_example_dep</code>, ce sont <b>Nouabale</b> et
+    <b>nn_example_dep</b>. Ils sont mis dans le nom des tables de résultats, pour que les résultats de déploiements
+    différents ne se mélangent jamais. Corrigez-les s'ils sont faux.</li>
+  <li><b>Save results in (enregistrer les résultats dans).</b> Le programme propose un dossier sur votre Bureau :
+    <code>Rumble Results\&lt;déploiement&gt; (proposed)</code>. Gardez-le, ou cliquez sur
+    <span class="btn">Folder...</span> pour choisir un autre emplacement. Il peut être sur le lecteur réseau, mais
+    <b>pas à l'intérieur du dossier des enregistrements</b>.</li>
+  <li>Appuyez sur <span class="btn">Start</span>.</li>
+</ol>
+<figure>
+  <img src="shots/2_window_filled_marked.png" alt="La fenêtre du détecteur, remplie">
+  <figcaption>La fenêtre, entièrement remplie. Les numéros rouges correspondent aux étapes ci-dessus.</figcaption>
+</figure>
+<div class="box"><span class="t">Carte graphique ou processeur ?</span>
+  <p>La ligne grise sous le dossier des résultats indique lequel sera utilisé (<i>graphics card</i> = carte graphique,
+  <i>processor</i> = processeur). Sur un ordinateur avec carte graphique, vous pouvez cocher <b>Use the processor
+  instead (slower)</b> (utiliser plutôt le processeur, plus lent), par exemple pour vérifier que la version processeur
+  fonctionne. Quand le processeur est utilisé, une case <b>Cores to use</b> (cœurs à utiliser) apparaît. Laissez le
+  maximum, ou baissez-le (par exemple à la moitié) pour pouvoir continuer à utiliser l'ordinateur pendant
+  l'analyse.</p></div>
+
+<h2>5. Pendant l'analyse</h2>
+<figure>
+  <img src="shots/3_window_running.png" alt="La fenêtre pendant l'analyse">
+  <figcaption>Le détecteur au travail : le premier enregistrement est terminé, le deuxième est en cours d'analyse.</figcaption>
+</figure>
+<ul>
+  <li><b>All recordings (tous les enregistrements) :</b> combien d'enregistrements et d'heures de son sont terminés,
+    et environ combien de temps il reste (<i>left</i>).</li>
+  <li><b>This recording (cet enregistrement) :</b> l'enregistrement en cours d'analyse.</li>
+  <li>La case blanche en bas liste chaque enregistrement terminé et le nombre de grondements trouvés
+    (<i>rumbles</i>).</li>
+</ul>
+<div class="box warn"><span class="t">Laissez l'ordinateur allumé</span>
+  <p>Gardez-le branché. Le détecteur empêche Windows de se mettre en veille, mais n'éteignez pas l'ordinateur et ne
+  laissez pas Windows Update le redémarrer pendant une longue analyse.</p></div>
+<h3>Arrêter et reprendre</h3>
+<p>Vous pouvez appuyer sur <span class="btn">Stop</span> (ou fermer la fenêtre) à tout moment. Les enregistrements
+terminés sont conservés. Pour reprendre plus tard, rouvrez la fenêtre, choisissez <b>les mêmes enregistrements, le
+même détecteur et le même dossier de résultats</b>, et appuyez sur <span class="btn">Start</span>. Il saute tout ce
+qui est déjà fait.</p>
+<p>Il se débrouille aussi tout seul : si le lecteur réseau ne répond plus, il attend jusqu'à 10 minutes qu'il
+revienne, et si rien ne bouge pendant 20 minutes, il redémarre de lui-même là où il en était.</p>
+<h3>Combien de temps cela prend-il ?</h3>
+<p>Cela dépend de l'ordinateur et de la <b>fréquence d'échantillonnage</b> des enregistrements. Un enregistrement à
+32 kHz est 4 fois plus gros qu'un enregistrement à 8 kHz : il est donc plus long à lire, surtout depuis le lecteur
+réseau. Temps pour <b>24 heures de son</b> :</p>
+<table>
+  <tr><th>Ordinateur</th><th>Détecteur</th><th class="n">Enregistrements à 8 kHz</th><th class="n">Enregistrements à 32 kHz</th></tr>
+  <tr><td rowspan="2">Avec une carte graphique NVIDIA (PC du labo, RTX 4060), enregistrements sur L:</td><td>Approche proposée</td><td class="n">environ 17 s</td><td class="n">environ 1 min*</td></tr>
+  <tr><td>FruitPunch amélioré</td><td class="n">environ 13 s</td><td class="n">environ 52 s</td></tr>
+  <tr><td rowspan="2">Processeur seul (4 cœurs), enregistrements sur l'ordinateur</td><td>Approche proposée</td><td class="n">environ 4 min</td><td class="n">environ 4 à 5 min*</td></tr>
+  <tr><td>FruitPunch amélioré</td><td class="n">environ 3 min</td><td class="n">environ 3,5 min</td></tr>
+</table>
+<p class="small">Mesuré sur des déploiements de l'ELP (Nouabalé déploiement 17 à 8 kHz, Dzanga déploiement 10 à
+32 kHz) et sur des jours de test. * Estimé à partir des autres mesures. Un site pendant un mois (30 jours) prend donc
+environ 10 minutes à 8 kHz et 30 minutes à 32 kHz avec une carte graphique, et environ 2 heures sans. Un déploiement
+entier de 40 sites sur 3 mois peut prendre plusieurs jours sans carte graphique : pour les gros travaux, utilisez si
+possible un ordinateur qui en a une.</p>
+
+<h2>6. Les résultats</h2>
+<p>Quand la fenêtre affiche <b>Finished</b> (terminé), cliquez sur <span class="link">Open results folder</span> (en bas à gauche) pour voir les résultats.</p>
+<p>Le dossier des résultats a <b>les mêmes sous-dossiers que vos enregistrements</b> (un par site), plus un dossier
+appelé <b>All sites</b> (tous les sites). Dans l'exemple, le projet est <b>Nouabale</b> et le déploiement
+<b>nn_example_dep</b> :</p>
+<div class="tree">Rumble Results\nn_example_dep (proposed)\
+├─ <b>All sites\</b>
+│   ├─ <b>Nouabale_nn_example_dep_all_sites_rumbles.txt</b>   <span class="c">&larr; tous les sites dans une table Raven</span>
+│   ├─ Nouabale_nn_example_dep_nn03g_all_rumbles.txt      <span class="c">&larr; une copie de la table de chaque site</span>
+│   └─ Nouabale_nn_example_dep_nn06a_all_rumbles.txt
+├─ nn03g_example\
+│   ├─ <b>Nouabale_nn_example_dep_nn03g_all_rumbles.txt</b>   <span class="c">&larr; une table Raven pour tout le site</span>
+│   ├─ nn03g_20230825_134525.rumbles.txt               <span class="c">&larr; la table d'un enregistrement</span>
+│   └─ nn03g_20230825_134525.probs.npy, .events.npy     <span class="c">&larr; scores bruts (ne pas ouvrir)</span>
+├─ nn06a_example\  <span class="c">(la même chose pour le site suivant)</span>
+├─ <b>Nouabale_nn_example_dep_all_rumbles.csv</b>            <span class="c">&larr; tous les grondements, pour Excel</span>
+├─ ABOUT THESE RESULTS.txt     summary.md     summary.csv
+└─ run_log.txt     timings.csv     detector.json     failed.txt <span class="c">(seulement si un fichier n'a pas pu être lu)</span></div>
+<table>
+  <tr><th>Fichier</th><th>Ce que c'est</th></tr>
+  <tr><td><code>&lt;projet&gt;_&lt;déploiement&gt;_&lt;site&gt;_all_rumbles.txt</code></td><td><b>Une table Raven pour tout un
+    site</b> : tous les grondements de tous ses enregistrements, un enregistrement après l'autre. C'est en général
+    celle qu'il vous faut.</td></tr>
+  <tr><td><code>All sites\&lt;projet&gt;_&lt;déploiement&gt;_all_sites_rumbles.txt</code></td><td><b>Tous les sites dans une
+    table</b>, un site après l'autre, avec une colonne <b>Site</b> en plus. Pratique pour voir tout le déploiement
+    d'un coup.</td></tr>
+  <tr><td><code>&lt;projet&gt;_&lt;déploiement&gt;_all_rumbles.csv</code></td><td><b>Tous les grondements dans une liste pour
+    Excel</b> (double-cliquez dessus) : site, enregistrement, <b>date et heure</b> (d'après le nom du fichier),
+    début et fin dans l'enregistrement, et score.</td></tr>
+  <tr><td><code>summary.md</code> / <code>summary.csv</code></td><td>Pour chaque site : enregistrements terminés, heures
+    de son, grondements trouvés et grondements par jour. <code>summary.csv</code> s'ouvre dans Excel,
+    <code>summary.md</code> dans le Bloc-notes.</td></tr>
+  <tr><td><code>&lt;enregistrement&gt;.rumbles.txt</code></td><td>La table Raven d'un seul enregistrement.</td></tr>
+  <tr><td><code>failed.txt</code></td><td>Présent seulement si certains enregistrements n'ont pas pu être lus, avec la
+    raison pour chacun.</td></tr>
+  <tr><td><code>run_log.txt</code></td><td>Tout ce que la fenêtre a affiché. Envoyez-le à Bobbi Estabrook ou Daniela Hedwig (adresses à la section 9) en cas de problème.</td></tr>
+</table>
+<p>La colonne <b>Score</b> de chaque table indique à quel point le détecteur est sûr, de 0 à 1. Chaque case couvre de
+5 à 250 Hz : vérifiez donc les <b>temps</b>, pas les fréquences.</p>
+
+<h2>7. Ouvrir les résultats dans Raven Pro</h2>
+<p><b>Un seul enregistrement :</b></p>
+<ol class="steps">
+  <li>Dans Raven Pro, choisissez <b>File &gt; Open Sound Files</b> et ouvrez l'enregistrement.</li>
+  <li>Choisissez <b>File &gt; Open Selection Table</b> et choisissez son fichier <code>.rumbles.txt</code> dans le
+    dossier des résultats.</li>
+</ol>
+<p><b>Un site entier :</b></p>
+<ol class="steps">
+  <li>Choisissez <b>File &gt; Open Sound Files</b>, allez dans le dossier des enregistrements du site, sélectionnez
+    <b>tous</b> ses enregistrements (Ctrl+A) et ouvrez-les <b>comme une seule séquence de fichiers</b>
+    (<i>file sequence</i>).</li>
+  <li>Choisissez <b>File &gt; Open Selection Table</b> et choisissez le fichier
+    <code>&lt;projet&gt;_&lt;déploiement&gt;_&lt;site&gt;_all_rumbles.txt</code> du site.</li>
+</ol>
+<p class="small">Les tables sont des fichiers texte séparés par des tabulations, au même format que les tables faites à
+la main par l'ELP. Excel peut aussi les ouvrir (clic droit &gt; Ouvrir avec &gt; Excel), mais la liste
+<code>.csv</code> est plus pratique dans Excel.</p>
+
+<h2>8. Changer le seuil (cut-off)</h2>
+<p>Chaque détection a un <b>score</b>. Les tables ne gardent que les détections dont le score est égal ou supérieur
+au <b>seuil</b> (<i>cut-off</i>). Le seuil standard est <b>0,87</b> pour l'approche proposée et <b>0,993</b> pour le
+modèle FruitPunch amélioré. Avec ces seuils, chaque détecteur a trouvé 80 % des grondements des jours de validation de
+l'ELP.</p>
+<ul>
+  <li>Un seuil <b>plus bas</b> (par exemple 0,5) trouve <b>plus de grondements</b>, mais donne <b>plus de fausses
+    alarmes</b> à vérifier.</li>
+  <li>Un seuil <b>plus haut</b> (par exemple 0,95) donne <b>moins de fausses alarmes</b>, mais <b>manque plus de
+    grondements</b>.</li>
+</ul>
+<p>Vous pouvez choisir le seuil à deux endroits : dans la case <b>Cut-off</b> avant d'appuyer sur
+<span class="btn">Start</span> (section 4), ou après coup avec <span class="link">Change cut-off...</span> (ci-dessous).</p>
+<div class="box good"><span class="t">Pas besoin de relancer le détecteur</span>
+  <p>Le détecteur enregistre tous les scores, quel que soit le seuil. Changer le seuil après coup réécrit seulement les
+  tables à partir de ces scores. Cela prend quelques secondes et n'a besoin ni des enregistrements, ni d'une carte
+  graphique.</p></div>
+<div class="box"><span class="t">Reprendre avec un autre seuil</span>
+  <p>Si vous arrêtez une analyse puis appuyez à nouveau sur <span class="btn">Start</span> avec un autre seuil, la
+  fenêtre vous le demande d'abord. Si vous acceptez, les tables des enregistrements déjà faits sont aussi réécrites :
+  tout le dossier des résultats utilise toujours un seul seuil.</p></div>
+<h3>Ce que donne chaque seuil</h3>
+<p class="small">Trouvés = part des grondements marqués à la main que le détecteur a trouvés. Vrais = part de ses
+détections qui étaient des grondements. Échantillon A : jours de test de Nouabalé-Ndoki. Échantillon B : jours de
+test supplémentaires de 2024. Les jours avec véhicules n'ont pas d'éléphants : chaque détection y est une fausse
+alarme.</p>
+<div class="cols">
+<div>
+<table>
+  <caption>Approche proposée</caption>
+  <tr><th>Seuil</th><th class="n">A : trouvés / vrais</th><th class="n">B : trouvés / vrais</th><th class="n">Fausses alarmes par heure (A)</th></tr>
+  <tr><td>0,3</td><td class="n">92 % / 71 %</td><td class="n">99 % / 64 %</td><td class="n">0,21</td></tr>
+  <tr><td>0,5</td><td class="n">90 % / 80 %</td><td class="n">98 % / 73 %</td><td class="n">0,13</td></tr>
+  <tr><td>0,7</td><td class="n">87 % / 87 %</td><td class="n">96 % / 82 %</td><td class="n">0,07</td></tr>
+  <tr><td>0,8</td><td class="n">84 % / 90 %</td><td class="n">94 % / 86 %</td><td class="n">0,05</td></tr>
+  <tr class="std"><td>0,87 (standard)</td><td class="n">81 % / 92 %</td><td class="n">92 % / 89 %</td><td class="n">0,04</td></tr>
+  <tr><td>0,9</td><td class="n">79 % / 94 %</td><td class="n">89 % / 90 %</td><td class="n">0,03</td></tr>
+  <tr><td>0,95</td><td class="n">74 % / 95 %</td><td class="n">82 % / 94 %</td><td class="n">0,02</td></tr>
+  <tr><td>0,99</td><td class="n">59 % / 98 %</td><td class="n">66 % / 97 %</td><td class="n">0,01</td></tr>
+</table>
+</div>
+<div>
+<table>
+  <caption>Modèle FruitPunch amélioré</caption>
+  <tr><th>Seuil</th><th class="n">A : trouvés / vrais</th><th class="n">B : trouvés / vrais</th><th class="n">Fausses alarmes par heure (A)</th></tr>
+  <tr><td>0,5</td><td class="n">92 % / 20 %</td><td class="n">98 % / 14 %</td><td class="n">2,10</td></tr>
+  <tr><td>0,8</td><td class="n">91 % / 41 %</td><td class="n">98 % / 32 %</td><td class="n">0,76</td></tr>
+  <tr><td>0,9</td><td class="n">89 % / 57 %</td><td class="n">97 % / 46 %</td><td class="n">0,39</td></tr>
+  <tr><td>0,95</td><td class="n">86 % / 70 %</td><td class="n">95 % / 59 %</td><td class="n">0,21</td></tr>
+  <tr><td>0,98</td><td class="n">81 % / 81 %</td><td class="n">93 % / 74 %</td><td class="n">0,10</td></tr>
+  <tr><td>0,99</td><td class="n">76 % / 86 %</td><td class="n">91 % / 80 %</td><td class="n">0,07</td></tr>
+  <tr class="std"><td>0,993 (standard)</td><td class="n">74 % / 88 %</td><td class="n">90 % / 83 %</td><td class="n">0,06</td></tr>
+  <tr><td>0,999</td><td class="n">65 % / 95 %</td><td class="n">85 % / 92 %</td><td class="n">0,02</td></tr>
+</table>
+</div>
+</div>
+
+
+<h3>Le changer après coup, étape par étape</h3>
+<ol class="steps">
+  <li>Attendez que le détecteur ait terminé (ou appuyez sur <span class="btn">Stop</span>).</li>
+  <li>Facultatif, mais conseillé : <b>faites d'abord une copie du dossier des résultats</b> si vous voulez garder
+    aussi les tables à l'ancien seuil. Dans l'Explorateur de fichiers, faites un clic droit sur le dossier des
+    résultats, choisissez <b>Copier</b>, puis un clic droit dans un espace vide et <b>Coller</b>. Changer le seuil
+    <b>remplace</b> les tables du dossier que vous choisissez.</li>
+  <li>Dans la fenêtre du détecteur, cliquez sur <span class="link">Change cut-off...</span> (en bas à droite).</li>
+  <li>Sous <b>Results folder</b> (dossier des résultats), cliquez sur <span class="btn">Choose...</span> et
+    sélectionnez le dossier des résultats : celui qui contient <code>summary.md</code>. La fenêtre indique quel
+    détecteur a produit ces résultats.</li>
+  <li>Sous <b>New cut-off</b> (nouveau seuil), choisissez une valeur dans la liste ou tapez n'importe quel nombre
+    entre 0 et 1 (avec un point, par exemple <code>0.8</code>). Les lignes en dessous montrent ce que ce seuil a donné
+    sur les jours de test de l'ELP : combien de grondements trouvés (<i>finds</i>), combien de détections vraies
+    (<i>real</i>) et combien de fausses alarmes par heure.</li>
+  <li>Cliquez sur <span class="btn">Rewrite the tables</span> (réécrire les tables). La fenêtre affiche
+    <i>« rewrote ... tables keeping Scores of at least ... »</i> quand c'est fini.</li>
+</ol>
+<figure class="small">
+  <img src="shots/5_cutoff_dialog.png" alt="La fenêtre Change the cut-off">
+  <figcaption>La fenêtre <b>Change the cut-off</b>, avec 0.8 choisi pour des résultats de l'approche proposée.</figcaption>
+</figure>
+<p>Toutes les tables du dossier des résultats sont réécrites : la table de chaque enregistrement, celle de chaque site,
+les tables de <b>All sites</b>, la liste pour Excel et <code>summary.md</code>. Pour revenir en arrière, refaites la
+même chose et choisissez la valeur marquée <b>(standard)</b>.</p>
+
+<h2>9. En cas de problème</h2>
+<table class="flow">
+  <tr><th>Ce que vous voyez</th><th>Que faire</th></tr>
+  <tr><td>« The detector is not installed on this computer yet » (le détecteur n'est pas encore installé)</td><td>Lancez
+    d'abord <code>1 - Install.bat</code> (section 3).</td></tr>
+  <tr><td>« Can't find a folder or sound file at ... » (dossier ou fichier introuvable)</td><td>Le chemin est faux ou le
+    lecteur n'est pas connecté. Vérifiez que vous pouvez l'ouvrir dans l'Explorateur de fichiers, puis
+    choisissez-le à nouveau.</td></tr>
+  <tr><td>« No sound files found there » (aucun fichier son trouvé)</td><td>Le dossier ne contient aucun fichier
+    <code>.wav</code>, <code>.flac</code> ou <code>.aif</code>, même dans ses sous-dossiers.</td></tr>
+  <tr><td>« This results folder already has results of the ... » (ce dossier contient déjà les résultats de ...)</td><td>Un
+    dossier de résultats ne contient les résultats que d'un seul détecteur. Choisissez un autre dossier de résultats
+    pour l'autre détecteur (le nom proposé se termine déjà par <i>(proposed)</i> ou <i>(FruitPunch
+    improved)</i>).</td></tr>
+  <tr><td>L'approche proposée ne peut pas être choisie (grisée)</td><td>Ses fichiers de modèle manquent dans le dossier
+    <code>model\proposed</code>. Téléchargez à nouveau le paquet.</td></tr>
+  <tr><td>Il indique « processor » alors que l'ordinateur a une carte graphique</td><td>Seules les cartes NVIDIA sont
+    utilisées. Mettez à jour le pilote de la carte (nvidia.com/drivers), supprimez le dossier <code>.venv</code> dans
+    <code>ElephantRumbleDetector</code> et relancez <code>1 - Install.bat</code>.</td></tr>
+  <tr><td>L'ordinateur est lent pendant l'analyse</td><td>Appuyez sur <span class="btn">Stop</span>, baissez <b>Cores to
+    use</b> et appuyez à nouveau sur <span class="btn">Start</span>. Il reprend là où il s'était arrêté.</td></tr>
+  <tr><td>Des enregistrements sont listés dans <code>failed.txt</code></td><td>Le fichier est vide, endommagé, a été
+    déplacé, ou vous n'avez pas le droit de le lire (la raison est écrite à côté). Corrigez cela, puis appuyez à
+    nouveau sur <span class="btn">Start</span> avec les mêmes dossiers : seuls les enregistrements manquants sont
+    analysés.</td></tr>
+  <tr><td>Autre chose</td><td>Envoyez <code>run_log.txt</code> du dossier des résultats (ou une capture d'écran) à
+    Bobbi Estabrook (bje37@cornell.edu) et Daniela Hedwig (dh646@cornell.edu).</td></tr>
+</table>
+
+
+</body>
+</html>
