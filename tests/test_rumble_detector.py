@@ -15,7 +15,19 @@ torch = pytest.importorskip("torch")
 sf = pytest.importorskip("soundfile")
 import rumble_detector as rd  # noqa: E402
 
-FAKE = ["--fake-embedder", "--min-score", "0", "--stall-minutes", "0"]
+FAKE = ["--fake-embedder", "--min-score", "0", "--stall-minutes", "0", "--model", "fpi"]
+
+
+def all_csv(out):
+    """The Excel list: <project>_<deployment>_all_rumbles.csv."""
+    got = list(out.glob("*all_rumbles.csv"))
+    return got[0] if len(got) == 1 else out / "missing_all_rumbles.csv"
+
+
+def ft(d):
+    """A folder's combined table: <project>_<deployment>_<site>_all_rumbles.txt."""
+    got = [p for p in d.glob("*" + rd.FOLDER_TABLE)]
+    return got[0] if len(got) == 1 else d / ("missing" + rd.FOLDER_TABLE)
 
 
 def tone(path, sr, minutes, seed=0):
@@ -45,7 +57,7 @@ def test_whole_deployment(deployment, tmp_path):
     assert rd.main(["run", str(deployment), "--out", str(out)] + FAKE) == 0
     site = out / "nn03g_202306_jun"  # one input: no extra level with the input's name
     assert (site / "nn03g_20230825_000000.rumbles.txt").exists()
-    assert (site / rd.FOLDER_TABLE).exists() and (out / "dzan01a" / rd.FOLDER_TABLE).exists()
+    assert ft(site).exists() and ft(out / "dzan01a").exists()
     probs = np.load(site / "nn03g_20230825_000000.probs.npy")
     assert abs(len(probs) - 3 * 60 / 0.64) <= 2
     probs32 = np.load(out / "dzan01a" / "dzan01a_20251201_000000.probs.npy")
@@ -53,9 +65,9 @@ def test_whole_deployment(deployment, tmp_path):
     summary = (out / "summary.md").read_text()
     assert "**3 of 3 recordings done**" in summary
     assert (out / "ABOUT THESE RESULTS.txt").exists() and not (out / "failed.txt").exists()
-    folder = read_table(site / rd.FOLDER_TABLE)
+    folder = read_table(ft(site))
     assert len(folder) == sum(len(read_table(site / f"nn03g_2023082{k}_000000.rumbles.txt")) for k in (5, 6))
-    assert (out / "all_rumbles.csv").exists()
+    assert all_csv(out).exists()
     probs_file = site / "nn03g_20230825_000000.probs.npy"  # the fake fingerprints give no rumbles: plant two
     p = np.load(probs_file)
     p[:] = 0
@@ -63,9 +75,9 @@ def test_whole_deployment(deployment, tmp_path):
     p[200:204] = 0.9995
     np.save(probs_file, p)
     rd.main(["table", "--out", str(out)])
-    every = list(csv.DictReader(open(out / "all_rumbles.csv", encoding="utf-8-sig")))
+    every = list(csv.DictReader(open(all_csv(out), encoding="utf-8-sig")))
     assert len(every) == 2 and every[0]["Score"] == "1.0000"
-    n_tables = sum(len(read_table(t)) for t in out.rglob("*" + rd.TABLE_SUFFIX) if t.name != rd.FOLDER_TABLE)
+    n_tables = sum(len(read_table(t)) for t in out.rglob("*" + rd.TABLE_SUFFIX) if not t.name.endswith(rd.FOLDER_TABLE))
     assert len(every) == n_tables > 0
     r = next(r for r in every if r["Recording"] == "nn03g_20230825_000000.wav")
     assert r["Site"] == "nn03g" and r["Date"] == "2023-08-25"
@@ -78,16 +90,16 @@ def test_whole_deployment(deployment, tmp_path):
     assert len(list(csv.DictReader(open(out / "timings.csv")))) == 3
     # the cut-off can be changed afterwards
     rd.main(["table", "--out", str(out), "--min-score", "1.01"])
-    assert read_table(site / rd.FOLDER_TABLE) == []
-    assert list(csv.DictReader(open(out / "all_rumbles.csv", encoding="utf-8-sig"))) == []
+    assert read_table(ft(site)) == []
+    assert list(csv.DictReader(open(all_csv(out), encoding="utf-8-sig"))) == []
     rd.main(["table", "--out", str(out), "--min-score", "0"])
-    assert len(read_table(site / rd.FOLDER_TABLE)) == 2  # the planted rumbles
+    assert len(read_table(ft(site))) == 2  # the planted rumbles
 
 
 def test_one_site_and_one_file(deployment, tmp_path):
     out = tmp_path / "site_results"
     rd.main(["run", str(deployment / "nn03g_202306_jun"), "--out", str(out)] + FAKE)
-    assert (out / "nn03g_20230825_000000.rumbles.txt").exists() and (out / rd.FOLDER_TABLE).exists()
+    assert (out / "nn03g_20230825_000000.rumbles.txt").exists() and ft(out).exists()
     out = tmp_path / "file_results"
     wav = deployment / "dzan01a" / "dzan01a_20251201_000000.wav"
     rd.main(["run", str(wav), "--out", str(out)] + FAKE)
@@ -122,7 +134,7 @@ def test_bad_files_are_reported_not_fatal(deployment, tmp_path):
     summary = (out / "summary.md").read_text()
     assert "**5 of 7 recordings done**" in summary and "**2 recordings could not be read**" in summary
     assert "2 recordings were too short" in summary
-    assert (out / "nn03g_202306_jun" / rd.FOLDER_TABLE).exists()
+    assert ft(out / "nn03g_202306_jun").exists()
 
 
 def test_file_that_vanishes_is_reported(deployment, tmp_path, monkeypatch):
@@ -130,10 +142,10 @@ def test_file_that_vanishes_is_reported(deployment, tmp_path, monkeypatch):
     gone = deployment / "dzan01a" / "dzan01a_20251201_000000.wav"
     real = rd.load_audio
 
-    def load(path):
+    def load(path, *a, **k):
         if os.path.basename(path) == gone.name:
             os.remove(path)
-        return real(path)
+        return real(path, *a, **k)
 
     monkeypatch.setattr(rd, "load_audio", load)
     rd.main(["run", str(deployment), "--out", str(out), "--prefetch", "1"] + FAKE)
@@ -248,3 +260,29 @@ def test_window_runs_a_deployment_and_changes_the_cut_off(deployment, tmp_path, 
     wait()
     assert json.load(open(out / "detector.json"))["min_score_in_tables"] == 0.999
     root.destroy()
+
+
+@pytest.mark.parametrize("model", ["proposed", "fpi"])
+def test_cut_off_from_the_start_and_on_resume(deployment, tmp_path, model):
+    """--min-score on run sets the cut-off; a resumed run keeps the folder's cut-off unless given another,
+    and then rewrites the tables of the recordings already done, so the folder uses one cut-off."""
+    out = tmp_path / "results"
+    base = ["--fake-embedder", "--stall-minutes", "0", "--no-estimate", "--model", model]
+    tables = lambda: sorted(out.rglob("*" + rd.TABLE_SUFFIX))  # noqa: E731
+    rows = lambda: [r for t in tables() for r in read_table(t)]  # noqa: E731
+    assert rd.main(["run", str(deployment), "--out", str(out), "--min-score", "0"] + base) == 0
+    assert json.load(open(out / "detector.json"))["min_score_in_tables"] == 0
+    n0 = len(rows())
+    tables()[0].unlink()  # one recording to do again
+    assert rd.main(["run", str(deployment), "--out", str(out)] + base) == 0  # no cut-off given: keeps 0
+    assert json.load(open(out / "detector.json"))["min_score_in_tables"] == 0 and len(rows()) == n0
+    scores = sorted(float(r["Score"]) for r in rows())
+    cut = round(scores[-1] - 1e-4, 4) if scores else 0.5
+    tables()[0].unlink()
+    assert rd.main(["run", str(deployment), "--out", str(out), "--min-score", str(cut)] + base) == 0
+    assert json.load(open(out / "detector.json"))["min_score_in_tables"] == cut
+    assert all(float(r["Score"]) >= cut for r in rows())
+    assert "rewrote the tables of the 2 recordings already done" in (out / "run_log.txt").read_text()
+    combined = {p: len(read_table(p)) for p in out.rglob("*" + rd.FOLDER_TABLE)}
+    rd.main(["table", "--out", str(out), "--min-score", str(cut)])  # the same as rewriting afterwards
+    assert combined == {p: len(read_table(p)) for p in out.rglob("*" + rd.FOLDER_TABLE)}

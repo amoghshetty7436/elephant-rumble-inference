@@ -3,22 +3,35 @@
 Elephant rumble detector (Elephant Listening Project).
 
 Finds forest elephant rumbles in sound recordings and writes Raven selection tables.
-The model is the improved FruitPunch AI detector (E2_ctx8_noise10_rand3000_gap0.5_hard0_augnone,
-run 0) with its alarm rule and the cut-off that found 80% of the rumbles on the validation days.
-It is the same detector that was run on nn_202306_jun_dep17 and dz_202512_dec_dep10.
+Two detectors to choose from (--model), each with its alarm rule and the cut-off that found 80%
+of the rumbles on the validation days:
 
-Most people never type these commands: they double-click the Start file for their system. For reference:
+  proposed  the proposed approach (late_ens+efficientnet_b0_x5): AVES and Dasheng, 10 classifier
+            heads averaged, then every alarm re-scored by 5 EfficientNet-B0 checkers on its
+            spectrogram. Fewer false alarms; about 1.3x the time on a graphics card. The same
+            detector that was run on nn_202306_jun_dep17 with tools/detect_best.py.
+  fpi       the FruitPunch improved model (E2_ctx8_noise10_rand3000_gap0.5_hard0_augnone, run 0),
+            AVES only. The same detector that was run on nn_202306_jun_dep17 and
+            dz_202512_dec_dep10 with tools/detect.py.
+
+Most people never type these commands: they double-click "2 - Find rumbles.bat". For reference:
 
   python rumble_detector.py                       ask for the recordings and the results folder, then run
   python rumble_detector.py "L:\\path\\to\\site"     the same, with the recordings already given
-  python rumble_detector.py setup                 download AVES (once) and check that everything works
-  python rumble_detector.py run INPUT... --out RESULTS
+  python rumble_detector.py setup                 download AVES and Dasheng (once) and check both detectors
+  python rumble_detector.py run INPUT... --out RESULTS [--model proposed|fpi] [--project P --deployment D]
   python rumble_detector.py table --out RESULTS --min-score 0.95
 
 INPUT can be a deployment folder (with one subfolder per site), one site folder, or one
 recording. Every sound file underneath is used (.wav, .flac, .aif, .aiff), at any sample rate
 and of any length. Nothing is ever written next to the recordings: only under RESULTS.
 Running the same command again carries on where it stopped.
+
+Names: every combined table is named <project>_<deployment>_<site>_all_rumbles.txt, and the
+"All sites" folder holds a copy of each plus <project>_<deployment>_all_sites_rumbles.txt (every
+site in one table), so tables from different deployments never get mixed up. The project and
+deployment are guessed from the path (L:\\ELP\\Projects\\<project>\\...\\<deployment>\\<site>\\...)
+unless --project / --deployment are given.
 """
 import argparse
 import concurrent.futures as cf
@@ -41,6 +54,13 @@ MODEL_DIR = os.path.join(HERE, "model")
 AVES_DIR = os.path.join(MODEL_DIR, "aves")
 AVES_URL = "https://storage.googleapis.com/esp-public-files/ported_aves"
 AVES_FILES = ("aves-base-bio.torchaudio.model_config.json", "aves-base-bio.torchaudio.pt")
+PROPOSED_DIR = os.path.join(MODEL_DIR, "proposed")
+DASHENG_DIR = os.path.join(MODEL_DIR, "dasheng")
+DASHENG_FILE = "dasheng_base.pt"
+DASHENG_URL = "https://zenodo.org/records/11511780/files/dasheng_base.pt?download=1"
+DASHENG_BLOCK = 161280  # samples of 1 kHz audio Dasheng attends over at once (1008 frames of 160)
+MODELS = {"proposed": "Proposed approach (AVES + Dasheng + checker)",
+          "fpi": "FruitPunch improved model (AVES only)"}
 
 AUDIO_EXT = (".wav", ".flac", ".aif", ".aiff")
 AVES_SR = 500  # every recording is resampled to 500 Hz and fed to AVES as if it were 16 kHz
@@ -51,7 +71,10 @@ RAVEN_HEADER = ["Selection", "View", "Channel", "Begin Time (s)", "End Time (s)"
                 "High Freq (Hz)", "Begin Path", "File Offset (s)", "Begin File", "Score"]
 TABLE_SUFFIX = ".rumbles.txt"
 PROBS_SUFFIX = ".probs.npy"
-FOLDER_TABLE = "_all_rumbles.txt"
+FOLDER_TABLE = "_all_rumbles.txt"   # end of every combined table's name: <project>_<deployment>_<site>_all_rumbles.txt
+EVENTS_SUFFIX = ".events.npy"      # proposed approach: every alarm [first frame, last frame, first-stage score, score]
+ALL_SITES_DIR = "All sites"
+SITE_INFO = "_site_info.json"      # per site folder: site, seconds of audio and rumbles of its combined table
 TIMING_COLUMNS = ["finished", "site", "file", "sample_rate", "hours", "frames", "read_resample_s", "waited_s",
                   "aves_s", "classify_s", "write_s", "total_s", "detections", "max_prob"]
 STALLED = 3        # exit code: nothing moved on for too long, start again
@@ -95,8 +118,6 @@ def is_under(path, root):
 def clean_path(text):
     """A path as people paste it: quotes, spaces, or a trailing slash around it."""
     t = text.strip().strip('"').strip("'").strip()
-    if os.name != "nt" and "\\ " in t and not os.path.exists(t):  # dragged into a Mac/Linux terminal
-        t = re.sub(r"\\(.)", r"\1", t)
     return t.rstrip("\\/") if len(t) > 3 else t
 
 
@@ -234,6 +255,49 @@ def site_of(path):
     return m.group(1) if m else os.path.basename(os.path.dirname(os.path.abspath(path)))
 
 
+def safe_name(text):
+    """Letters, digits, '.', '-' and '_' only, so a name works in any file name."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", str(text or "")).strip("_.") or "x"
+
+
+def has_audio_directly(folder):
+    try:
+        with os.scandir(folder) as it:
+            return any(is_audio(e.name) for e in it if e.is_file())
+    except OSError:
+        return False
+
+
+def guess_names(inp):
+    """(project, deployment) from where the recordings are, for example
+    L:\\ELP\\Projects\\Dzanga\\2022_DSPA_PAM_project\\dz_sounds\\dz_202502_fev_dep07 -> (Dzanga, dz_202502_fev_dep07).
+    A site folder (sound files directly in it) or one recording: the deployment is the folder above."""
+    p = os.path.abspath(clean_path(inp))
+    if os.path.isfile(p):
+        p = os.path.dirname(os.path.dirname(p))
+    elif has_audio_directly(p) and os.path.dirname(p) != p:
+        p = os.path.dirname(p)
+    deployment = os.path.basename(os.path.normpath(p)) or "deployment"
+    parts = [x for x in re.split(r"[\\/]+", p) if x]
+    project = ""
+    for i, x in enumerate(parts[:-1]):
+        if x.lower() == "projects":
+            project = parts[i + 1]
+    if not project or project == deployment:
+        m = re.match(r"([A-Za-z]+)", deployment)
+        project = m.group(1) if m else "project"
+    return safe_name(project), safe_name(deployment)
+
+
+def site_table_name(names, site):
+    project, deployment = names
+    return f"{project}_{deployment}_{safe_name(site)}{FOLDER_TABLE}"
+
+
+def all_sites_name(names, ext="_all_sites_rumbles.txt"):
+    return f"{names[0]}_{names[1]}{ext}"
+
+
 def plain_error(path, e):
     """A reason anyone can act on."""
     if isinstance(e, FileNotFoundError) or not os.path.exists(path):
@@ -250,31 +314,35 @@ def plain_error(path, e):
 # audio, AVES and the classifier
 ################################################################################
 
-def load_audio(path):
+def load_audio(path, rates=(AVES_SR,)):
     """Mono float32 tensor at 500 Hz, resampled an hour at a time to keep memory low.
-    Exactly as the model's training and test days were read (fp_replica.load_audio)."""
+    Exactly as the model's training and test days were read (fp_replica.load_audio).
+    With several rates (the proposed approach: 500 Hz and 1 kHz), a list of tensors from one read."""
     import numpy as np
     import soundfile as sf
     import torch
     from scipy.signal import resample_poly
+    outs = {r: [] for r in rates}
     with sf.SoundFile(long_path(path)) as f:
         sr, total = f.samplerate, f.frames
         if total < sr * 2 * FRAME_SECONDS:  # under ~1.3 s (e.g. a header-only file): nothing to analyse
-            return torch.zeros(0)
-        ratio = Fraction(AVES_SR, sr)
-        up, down = ratio.numerator, ratio.denominator
+            res = [torch.zeros(0) for _ in rates]
+            return res if len(rates) > 1 else res[0]
         block, pad = 3600 * sr, 10 * sr
-        out = []
         for start in range(0, total, block):
             a, b = max(0, start - pad), min(total, start + block + pad)
             f.seek(a)
             x = f.read(b - a, dtype="float32", always_2d=True)[:, 0]
-            y = resample_poly(x, up, down)
-            skip = (start - a) * up // down
-            keep = (min(start + block, total) - start) * up // down
-            out.append(torch.from_numpy(y[skip:skip + keep].astype(np.float32)))
-    y = torch.cat(out)
-    return y.to(torch.float16).to(torch.float32)  # the training audio was cached as float16
+            for rate, out in outs.items():
+                ratio = Fraction(rate, sr)
+                up, down = ratio.numerator, ratio.denominator
+                y = resample_poly(x, up, down)
+                skip = (start - a) * up // down
+                keep = (min(start + block, total) - start) * up // down
+                out.append(torch.from_numpy(y[skip:skip + keep].astype(np.float32)))
+    # the training audio was cached as float16
+    res = [torch.cat(outs[r]).to(torch.float16).to(torch.float32) for r in rates]
+    return res if len(rates) > 1 else res[0]
 
 
 def get_aves_files():
@@ -308,9 +376,79 @@ def get_aves_files():
                         log(f"  {done * 100 // size}%")
         except Exception as e:  # noqa: BLE001
             sys.exit(f"Could not download AVES ({e}).\nThis needs the internet once. Check the connection and "
-                     f"double-click the Start file again, or copy the two AVES files into {AVES_DIR}.")
+                     f"run '1 - Install.bat' again, or copy the two AVES files into {AVES_DIR}.")
         os.replace(dst + ".part", dst)
     return [os.path.join(AVES_DIR, n) for n in AVES_FILES]
+
+
+def download(url, dst, what):
+    import urllib.request
+    log(f"downloading {what} (once)...")
+    with urllib.request.urlopen(url, timeout=60) as r, open(dst + ".part", "wb") as f:
+        size, done, shown = int(r.headers.get("Content-Length", 0)), 0, 0
+        while True:
+            b = r.read(1 << 20)
+            if not b:
+                break
+            f.write(b)
+            done += len(b)
+            if size and done * 10 // size > shown:
+                shown = done * 10 // size
+                log(f"  {done * 100 // size}%")
+    os.replace(dst + ".part", dst)
+
+
+def get_dasheng_file():
+    """Dasheng-base (about 350 MB) lives in model\\dasheng next to this script; download it the first time."""
+    os.makedirs(DASHENG_DIR, exist_ok=True)
+    dst = os.path.join(DASHENG_DIR, DASHENG_FILE)
+    if os.path.exists(dst):
+        return dst
+    old = os.path.join(os.path.expanduser("~"), ".cache", "torch", "hub", "checkpoints", DASHENG_FILE)
+    if os.path.exists(old):  # the lab PC's copy saves the download
+        import shutil
+        log(f"copying {DASHENG_FILE} from {old}")
+        shutil.copyfile(old, dst + ".part")
+        os.replace(dst + ".part", dst)
+        return dst
+    try:
+        download(DASHENG_URL, dst, "Dasheng, about 350 MB")
+    except Exception as e:  # noqa: BLE001
+        sys.exit(f"Could not download Dasheng ({e}).\nThis needs the internet once. Check the connection and "
+                 f"run '1 - Install.bat' again, or copy {DASHENG_FILE} into {DASHENG_DIR}.")
+    return dst
+
+
+class DashengEmbedder:
+    """Dasheng-base on 1 kHz audio played as 16 kHz: one 768-number fingerprint per 640 samples
+    = 0.64 s, unit length like AVES's (tools/candidates.py DashengEmbedder)."""
+
+    def __init__(self, device):
+        import dasheng
+        import torch
+        self.device = device
+        self.model = dasheng.dasheng_base(path=get_dasheng_file()).to(device).eval()
+        self.batch = 8
+
+    def whole_file(self, y, beat=None):
+        import torch
+        n = y.shape[0] // 640
+        if n == 0:
+            return torch.empty(0, 768)
+        out = []
+        with torch.inference_mode():
+            blocks = [y[i:i + DASHENG_BLOCK] for i in range(0, y.shape[0], DASHENG_BLOCK)]
+            for b in range(0, len(blocks), self.batch):
+                if beat:
+                    beat(f"running Dasheng ({b + 1} of {len(blocks)} pieces)")
+                part = blocks[b:b + self.batch]
+                x = torch.zeros(len(part), DASHENG_BLOCK)
+                for j, t in enumerate(part):
+                    x[j, :len(t)] = t
+                e = self.model(x.to(self.device)).float().cpu()  # [B, 252, 768]
+                out.append(e.reshape(-1, e.shape[-1]))
+        e = torch.cat(out)[:n]
+        return e / e.norm(dim=1, keepdim=True).clamp_min(1e-6)
 
 
 class Embedder:
@@ -380,6 +518,55 @@ def make_classifier(ctx):
     return ContextClassifier()
 
 
+CUT_S, USE_S, NFFT, HOP, DB_RANGE = 40.0, 32.0, 256, 50, 40.0  # the checkers' spectrograms (candidates.py)
+
+
+def make_checker(arch):
+    """An EfficientNet-B0 on one-channel spectrograms with one output (round2.make_checker)."""
+    import torch
+    import torchvision
+    if arch != "efficientnet_b0":
+        raise ValueError(f"checker {arch} is not supported by this package")
+    m = torchvision.models.efficientnet_b0(weights=None)
+    c = m.features[0][0]
+    m.features[0][0] = torch.nn.Conv2d(1, c.out_channels, c.kernel_size, c.stride, c.padding, bias=c.bias is not None)
+    m.classifier[-1] = torch.nn.Linear(m.classifier[-1].in_features, 1)
+    return m
+
+
+def spectrogram_cut(y, center_s, sr=AVES_SR):
+    """[128, cols] uint8: dB spectrogram 1.95-250 Hz around center_s, each frequency row minus its
+    median, 40 dB mapped to 0..255 (candidates.spectrogram_cut)."""
+    import numpy as np
+    import torch
+    n = int(CUT_S * sr)
+    a = int(round((center_s - CUT_S / 2) * sr))
+    seg = np.zeros(n, np.float32)
+    lo, hi = max(0, a), min(len(y), a + n)
+    if hi > lo:
+        seg[lo - a:hi - a] = y[lo:hi]
+    mag = torch.stft(torch.as_tensor(seg), NFFT, HOP, window=torch.hann_window(NFFT), center=True,
+                     return_complex=True).abs().numpy()[1:129]
+    db = 20 * np.log10(mag + 1e-7)
+    db = db - np.median(db, axis=1, keepdims=True)
+    return np.clip((db + DB_RANGE / 4) / DB_RANGE * 255, 0, 255).astype(np.uint8)
+
+
+def checker_scores(model, cuts, device):
+    """The middle 32 s of every cut, as the checkers were tested (candidates.crop + verifier_scores)."""
+    import numpy as np
+    import torch
+    use = int(USE_S * AVES_SR) // HOP
+    extra = cuts.shape[2] - use
+    out = []
+    with torch.no_grad():
+        for i in range(0, len(cuts), 256):
+            x = np.ascontiguousarray(cuts[i:i + 256, :, extra // 2:extra // 2 + use])
+            t = torch.from_numpy(x).float().div_(255).sub_(0.5).div_(0.25).unsqueeze(1)
+            out.append(torch.sigmoid(model(t.to(device))[:, 0]).float().cpu().numpy())
+    return np.concatenate(out) if out else np.zeros(0)
+
+
 def limit_cores(cores):
     """Use at most `cores` processor cores, leaving the rest free for other work. Must run before
     numpy/scipy/torch are first imported for the environment variables to count."""
@@ -407,7 +594,54 @@ def pick_device(want):
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
+def where_it_runs(device):
+    import torch
+    if device == "cuda":
+        return f"the graphics card ({torch.cuda.get_device_name(0)})"
+    why = "as asked" if torch.cuda.is_available() else "no NVIDIA graphics card found"
+    return (f"the processor ({why}), using {torch.get_num_threads()} of its {os.cpu_count()} cores; "
+            f"this works but is much slower than a graphics card")
+
+
+def heads_probs(model, emb, ctx, device, chunk=20_000):
+    """Rumble probability of every frame from one classifier head (experiments.day_probs)."""
+    import torch
+    with torch.no_grad():
+        h = model.frame_features(emb.to(device).float())
+        hp = torch.cat([h[:1].expand(ctx, -1), h, h[-1:].expand(ctx, -1)])  # repeat the edge frames
+        win = hp.unfold(0, 2 * ctx + 1, 1).transpose(1, 2)
+        lg = torch.cat([model.head(win[i:i + chunk].reshape(-1, (2 * ctx + 1) * PROJ_DIM))
+                        for i in range(0, win.shape[0], chunk)])
+        return torch.softmax(lg, 1)[:, 1].float().cpu().numpy()
+
+
+def fit(x, n):
+    """Trim or pad (repeating the last value) to n steps: Dasheng and AVES can differ by one (round2.fit)."""
+    import numpy as np
+    if len(x) >= n:
+        return x[:n]
+    return np.concatenate([x, np.repeat(x[-1:], n - len(x), 0)]) if len(x) else np.zeros(n, np.float32)
+
+
+def model_dir_of(key, base=MODEL_DIR):
+    return os.path.join(base, "proposed") if key == "proposed" else base
+
+
+def model_ready(key, base=MODEL_DIR):
+    d = model_dir_of(key, base)
+    return os.path.exists(os.path.join(d, "model.json" if key == "proposed" else "settings.json"))
+
+
+def make_detector(key, model_dir=MODEL_DIR, device=None, fake=False):
+    if key == "proposed":
+        return ProposedDetector(model_dir_of(key, model_dir), device=device, fake=fake)
+    return Detector(model_dir, device=device, fake=fake)
+
+
 class Detector:
+    """The FruitPunch improved model."""
+    key, rates, events = "fpi", (AVES_SR,), False
+
     def __init__(self, model_dir=MODEL_DIR, device=None, fake=False):
         import torch
         s = json.load(open(os.path.join(model_dir, "settings.json")))
@@ -420,13 +654,12 @@ class Detector:
         m.load_state_dict(torch.load(self.model_path, map_location="cpu", weights_only=True))
         self.model = m.eval().to(self.device)
         self.embed = FakeEmbedder() if fake else Embedder(self.device)
-        if self.device == "cuda":
-            where = f"the graphics card ({torch.cuda.get_device_name(0)})"
-        else:
-            why = "as asked" if torch.cuda.is_available() else "no NVIDIA graphics card found"
-            where = (f"the processor ({why}), using {torch.get_num_threads()} of its {os.cpu_count()} cores; "
-                     f"this works but is much slower than a graphics card")
-        log(f"detector {self.name}; running on {where}")
+        self.label = MODELS["fpi"]
+        log(f"detector: {self.label}, {self.name}; running on {where_it_runs(self.device)}")
+
+    def analyse(self, ys, beat=None, step=None):
+        """(probability of every 0.64 s frame, None): the tables come from the probabilities."""
+        return self.probs(ys, beat, step), None
 
     def probs(self, y, beat=None, step=None):
         """Rumble probability of every 0.64 s frame (numpy float32)."""
@@ -448,6 +681,91 @@ class Detector:
             lg = torch.cat([self.model.head(win[i:i + chunk].reshape(-1, (2 * ctx + 1) * PROJ_DIM))
                             for i in range(0, win.shape[0], chunk)])
             return torch.softmax(lg, 1)[:, 1].float().cpu().numpy()
+
+
+class ProposedDetector:
+    """The proposed approach (tools/detect_best.py BestDetector): AVES and Dasheng, 10 classifier heads
+    averaged, the alarm rule, then every alarm re-scored by the checkers on its spectrogram."""
+    key, rates, events = "proposed", (AVES_SR, 1000), True
+
+    def __init__(self, model_dir=PROPOSED_DIR, device=None, fake=False):
+        import torch
+        path = os.path.join(model_dir, "model.json")
+        if not os.path.exists(path):
+            sys.exit(f"The proposed approach's model files are missing ({model_dir}).\n"
+                     f"Download the package again, or choose the FruitPunch improved model.")
+        self.info = info = json.load(open(path))
+        self.name, self.rule, self.cut_off, self.ctx = info["name"], info["rule"], info["cut_off"], info["ctx"]
+        self.model_path = model_dir
+        self.device = device or pick_device("auto")
+        self.heads = {}
+        for h in info["heads"]:
+            m = make_classifier(self.ctx)  # the AVES and the Dasheng heads have the same design
+            m.load_state_dict(torch.load(os.path.join(model_dir, h["file"]), map_location="cpu", weights_only=True))
+            self.heads.setdefault(h["encoder"], []).append(m.eval().to(self.device))
+        self.checkers = []
+        for f in info.get("checkers") or []:
+            m = make_checker(info["arch"])
+            m.load_state_dict(torch.load(os.path.join(model_dir, f), map_location="cpu", weights_only=True))
+            self.checkers.append(m.eval().to(self.device))
+        self.aves = FakeEmbedder() if fake else Embedder(self.device)
+        self.dasheng = (FakeEncoder1k() if fake else DashengEmbedder(self.device)) if "dasheng" in self.heads else None
+        self.label = MODELS["proposed"]
+        log(f"detector: {self.label}, {self.name}: {sum(map(len, self.heads.values()))} heads, "
+            f"{len(self.checkers)} checkers; running on {where_it_runs(self.device)}")
+
+    def embed(self, enc, y, beat, step):
+        import torch
+        try:
+            if enc == "aves":
+                return self.aves.whole_file(y, beat, step=step)
+            return self.dasheng.whole_file(y, beat)
+        except torch.cuda.OutOfMemoryError:  # a small graphics card: smaller pieces
+            torch.cuda.empty_cache()
+            log("  the graphics card ran out of memory; trying again in smaller pieces")
+            if enc == "aves":
+                return self.aves.whole_file(y, beat, chunk_seconds=900, step=step)
+            self.dasheng.batch = 1
+            return self.dasheng.whole_file(y, beat)
+
+    def analyse(self, ys, beat=None, step=None):
+        """(first-stage probability of every 0.64 s frame, events [n, 4]: first frame, last frame,
+        first-stage score, final score)."""
+        import numpy as np
+        y500, y1k = ys
+        probs, n = [], None
+        for enc in ("aves", "dasheng"):
+            if enc not in self.heads:
+                continue
+            x = self.embed(enc, y500 if enc == "aves" else y1k, beat, step if enc == "aves" else None).half()
+            n = x.shape[0] if n is None else n  # AVES's step count rules
+            if beat:
+                beat(f"running the {enc} classifier heads")
+            probs += [fit(heads_probs(m, x, self.ctx, self.device), n) if x.shape[0] else np.zeros(n, np.float32)
+                      for m in self.heads[enc]]
+        prob = np.mean(probs, 0).astype(np.float32) if n else np.zeros(0, np.float32)
+        s, e, v = alarms(prob, self.rule) if len(prob) else ([], [], np.zeros(0))
+        v = np.asarray(v, np.float64)
+        final = v
+        if self.checkers and len(v):
+            if beat:
+                beat(f"checking {len(v)} alarms")
+            y = y500.numpy()
+            cuts = np.stack([spectrogram_cut(y, (int(a) + int(b) + 1) / 2 * FRAME_SECONDS) for a, b in zip(s, e)])
+            pv = np.mean([checker_scores(m, cuts, self.device) for m in self.checkers], 0)
+            final = pv if self.info.get("combine") == "verifier" else np.sqrt(np.clip(v, 0, 1) * pv)
+        ev = (np.stack([np.asarray(s, np.float64), np.asarray(e, np.float64), v, final], 1) if len(v)
+              else np.zeros((0, 4)))
+        return prob, ev
+
+
+class FakeEncoder1k:
+    """For the tests: Dasheng's stand-in on 1 kHz audio."""
+
+    def whole_file(self, y, beat=None):
+        import torch
+        e = torch.roll(FakeEmbedder().whole_file(y[::2]), 3, dims=1)
+        return e
 
 
 class FakeEmbedder:
@@ -502,33 +820,98 @@ def file_rows(prob, rule, min_score, src):
             for a, b, s in zip(*alarms(prob, rule)) if s >= min_score]
 
 
-def write_table(path, rows):
-    """rows: (begin s in the table, end s, full audio path, offset s in that file, score)."""
+def event_rows(ev, min_score, src):
+    """The proposed approach's tables: every alarm whose final score is at least min_score."""
+    return [(a * FRAME_SECONDS, b * FRAME_SECONDS, src, a * FRAME_SECONDS, float(sc))
+            for a, b, _, sc in ev if sc >= min_score]
+
+
+def saved_rows(base, rule, min_score, src):
+    """(rows, seconds of audio) of one finished recording, from what was saved: the alarms
+    (proposed approach) or the probabilities (FruitPunch improved model). None if not done."""
+    import numpy as np
+    p = long_path(base + PROBS_SUFFIX)
+    if not os.path.exists(p):
+        return None
+    prob = np.load(p, mmap_mode="r")
+    seconds = len(prob) * FRAME_SECONDS
+    ev = long_path(base + EVENTS_SUFFIX)
+    if os.path.exists(ev):
+        return event_rows(np.load(ev), min_score, src), seconds
+    return file_rows(np.asarray(prob, dtype=np.float32), rule, min_score, src), seconds
+
+
+def write_table(path, rows, extra=None):
+    """rows: (begin s in the table, end s, full audio path, offset s in that file, score[, extra column])."""
     os.makedirs(long_path(os.path.dirname(path)), exist_ok=True)
     tmp = path + ".tmp"
     with open(long_path(tmp), "w", newline="", encoding="utf-8") as f:
         wr = csv.writer(f, delimiter="\t")
-        wr.writerow(RAVEN_HEADER)
-        for i, (bt, et, src, off, sc) in enumerate(rows, 1):
+        wr.writerow(RAVEN_HEADER + ([extra] if extra else []))
+        for i, r in enumerate(rows, 1):
+            bt, et, src, off, sc = r[:5]
             wr.writerow([i, "Spectrogram 1", 1, f"{bt:.3f}", f"{et:.3f}", 5, 250, src, f"{off:.3f}",
-                         os.path.basename(src), f"{sc:.4f}"])
+                         os.path.basename(src), f"{sc:.4f}"] + ([r[5]] if extra else []))
     os.replace(long_path(tmp), long_path(path))
 
 
-def folder_table(folder, files, rule, min_score):
-    """One Raven table for a folder: its recordings one after another, as ELP's day tables are."""
-    import numpy as np
+def folder_site(files):
+    """The site of a results folder: from its first recording's name (dz03b_...), else the folder."""
+    return site_of(files[0][0]) if files else "site"
+
+
+def folder_table(folder, files, rule, min_score, names):
+    """One Raven table for a folder (usually one site): its recordings one after another, as ELP's
+    day tables are, named <project>_<deployment>_<site>_all_rumbles.txt. Also notes the folder's
+    site, seconds of audio and table name in _site_info.json, for the "All sites" table."""
     rows, elapsed = [], 0.0
     for src, base in files:
-        p = base + PROBS_SUFFIX
-        if not os.path.exists(long_path(p)):
+        got = saved_rows(base, rule, min_score, src)
+        if got is None:
             continue
-        prob = np.load(long_path(p)).astype(np.float32)
-        for bt, et, s, off, sc in file_rows(prob, rule, min_score, src):
+        for bt, et, s, off, sc in got[0]:
             rows.append((elapsed + bt, elapsed + et, s, off, sc))
-        elapsed += len(prob) * FRAME_SECONDS
-    write_table(os.path.join(folder, FOLDER_TABLE), rows)
-    return len(rows)
+        elapsed += got[1]
+    site = folder_site(files)
+    name = site_table_name(names, site)
+    write_table(os.path.join(folder, name), rows)
+    old = os.path.join(folder, FOLDER_TABLE)  # the name before 2026-11-12
+    if os.path.exists(long_path(old)):
+        os.remove(long_path(old))
+    with open(long_path(os.path.join(folder, SITE_INFO)), "w") as f:
+        json.dump({"site": site, "seconds": elapsed, "rumbles": len(rows), "table": name}, f)
+    return len(rows), name
+
+
+def read_raven(path):
+    with open(long_path(path), encoding="utf-8") as f:
+        return list(csv.DictReader(f, delimiter="\t"))
+
+
+def all_sites(out, names, folders):
+    """The "All sites" folder: a copy of every site's combined table, and one table with every site
+    one after another (<project>_<deployment>_all_sites_rumbles.txt, with a Site column)."""
+    import shutil
+    d = os.path.join(out, ALL_SITES_DIR)
+    os.makedirs(long_path(d), exist_ok=True)
+    rows, elapsed, n_sites = [], 0.0, 0
+    for folder in sorted(folders):
+        ip = os.path.join(folder, SITE_INFO)
+        if not os.path.exists(long_path(ip)):
+            continue
+        info = json.load(open(long_path(ip)))
+        table = os.path.join(folder, info["table"])
+        if not os.path.exists(long_path(table)):
+            continue
+        n_sites += 1
+        shutil.copyfile(long_path(table), long_path(os.path.join(d, info["table"])))
+        for r in read_raven(table):
+            rows.append((elapsed + float(r["Begin Time (s)"]), elapsed + float(r["End Time (s)"]), r["Begin Path"],
+                         float(r["File Offset (s)"]), float(r["Score"]), info["site"]))
+        elapsed += info["seconds"]
+    path = os.path.join(d, all_sites_name(names))
+    write_table(path, rows, extra="Site")
+    return len(rows), n_sites, path
 
 
 def by_out_folder(jobs):
@@ -568,13 +951,7 @@ class Watchdog:
 
 
 def keep_awake():
-    """Ask the computer not to go to sleep while this runs (the screen may still turn off)."""
-    if sys.platform == "darwin":
-        try:  # caffeinate ends by itself when this program ends
-            subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:  # noqa: BLE001
-            pass
+    """Ask Windows not to go to sleep while this runs (the screen may still turn off)."""
     if os.name == "nt":
         try:
             import ctypes
@@ -638,19 +1015,45 @@ def run(a, wd):
         log("No sound files found there (looked for " + ", ".join(AUDIO_EXT) + " in every subfolder).")
         return 1
     several = len(a.inputs) > 1
+    names = (safe_name(a.project), safe_name(a.deployment))
+    log(f"project {names[0]}, deployment {names[1]}: the combined tables are named {names[0]}_{names[1]}_<site>{FOLDER_TABLE}")
     jobs = [(p, out_base(a.out, r, p, several)) for r, p in files]
     root_of = {p: r for r, p in files}
     todo = [(p, b) for p, b in jobs if a.redo or not os.path.exists(long_path(b + TABLE_SUFFIX))]
     n_sites = len({os.path.dirname(b) for _, b in jobs})
     log(f"{len(files)} recordings in {n_sites} folder(s): {len(files) - len(todo)} already done, {len(todo)} to do")
     log(f"results go to {a.out}")
-    det = Detector(a.model_dir, device=pick_device(a.device), fake=a.fake_embedder)
-    min_score = det.cut_off if a.min_score is None else a.min_score
-    info = {"detector": det.name, "model": det.model_path, "rule": det.rule, "cut_off": det.cut_off,
-            "min_score_in_tables": min_score, "inputs": a.inputs, "machine": machine()}
+    det = make_detector(a.model, a.model_dir, device=pick_device(a.device), fake=a.fake_embedder)
+    prev = {}
+    try:
+        prev = json.load(open(os.path.join(a.out, "detector.json")))
+    except (OSError, ValueError):
+        pass
+    prev_min = prev.get("min_score_in_tables") if prev.get("model_key", "fpi") == det.key else None
+    # no cut-off given: keep the one this results folder already uses (or the standard one for a new folder)
+    min_score = (det.cut_off if prev_min is None else prev_min) if a.min_score is None else a.min_score
+    log(f"cut-off {min_score:g}" + (" (the standard one)" if abs(min_score - det.cut_off) < 1e-9
+                                     else f" (the standard one is {det.cut_off:g})"))
+    todo_set = set(todo)
+    done = [(p, b) for p, b in jobs if (p, b) not in todo_set]
+    if prev_min is not None and abs(prev_min - min_score) > 1e-9 and done:
+        # recordings finished at another cut-off: rewrite their tables so the whole folder uses one cut-off
+        for p, b in done:
+            got = saved_rows(b, det.rule, min_score, p)
+            if got is not None:
+                write_table(b + TABLE_SUFFIX, got[0])
+        groups = by_out_folder(jobs)
+        busy = {os.path.dirname(b) for _, b in todo}
+        for d, files in groups.items():  # folders with nothing left to do: their combined table now
+            if d not in busy and any(os.path.exists(long_path(b + PROBS_SUFFIX)) for _, b in files):
+                folder_table(d, files, det.rule, min_score, names)
+        log(f"rewrote the tables of the {len(done)} recordings already done (cut-off {prev_min:g}) with cut-off {min_score:g}")
+    info = {"detector": det.name, "model_key": det.key, "model_label": det.label, "model": det.model_path,
+            "rule": det.rule, "cut_off": det.cut_off, "min_score_in_tables": min_score, "inputs": a.inputs,
+            "project": names[0], "deployment": names[1], "machine": machine()}
     with open(os.path.join(a.out, "detector.json"), "w") as f:
         json.dump(info, f, indent=1)
-    write_about(a.out, min_score, det.cut_off)
+    write_about(a.out, min_score, det.cut_off, det.label, names)
     timing_path = os.path.join(a.out, "timings.csv")
     new = not os.path.exists(timing_path)
     tf = open(timing_path, "a", newline="")
@@ -694,7 +1097,7 @@ def run(a, wd):
 
     def queue(i):
         if i < len(todo) and i not in ahead:
-            ahead[i] = pool.submit(timed_load, todo[i][0])
+            ahead[i] = pool.submit(timed_load, todo[i][0], det.rates)
 
     for i in range(min(len(todo), a.prefetch)):
         queue(i)
@@ -710,20 +1113,25 @@ def run(a, wd):
             t0 = time.time()
             progress(done_hours, 0, 0, i + 1, "reading", os.path.basename(src))
             wd.beat(f"reading {src} from the drive")
-            y, t_load = ahead.pop(i).result()
+            ys, t_load = ahead.pop(i).result()
+            y = ys[0] if det.events else ys
             waited = time.time() - t0
             sr = audio_info(src)["sr"]
             hours = y.shape[0] / AVES_SR / 3600
             t1 = time.time()
             name = os.path.basename(src)
             progress(done_hours, 0, hours, i + 1, "analysing", name)
-            prob = det.probs(y, wd.beat, lambda h: progress(done_hours + h, h, hours, i + 1, "analysing", name))
+            prob, ev = det.analyse(ys, wd.beat,
+                                   lambda h: progress(done_hours + h, h, hours, i + 1, "analysing", name))
             t3 = time.time()
             wd.beat(f"writing the results of {src}")
             os.makedirs(long_path(os.path.dirname(base)), exist_ok=True)
+            if ev is not None:  # the alarms first: a recording counts as done once its probabilities are saved
+                np.save(long_path(base + EVENTS_SUFFIX + ".tmp.npy"), ev)
+                os.replace(long_path(base + EVENTS_SUFFIX + ".tmp.npy"), long_path(base + EVENTS_SUFFIX))
             np.save(long_path(base + PROBS_SUFFIX + ".tmp.npy"), prob.astype(np.float16))
             os.replace(long_path(base + PROBS_SUFFIX + ".tmp.npy"), long_path(base + PROBS_SUFFIX))
-            rows = file_rows(prob, det.rule, min_score, src)
+            rows = event_rows(ev, min_score, src) if ev is not None else file_rows(prob, det.rule, min_score, src)
             write_table(base + TABLE_SUFFIX, rows)
             t4 = time.time()
         except Exception as e:  # noqa: BLE001 - one bad file must not stop a long run
@@ -735,9 +1143,9 @@ def run(a, wd):
             d = os.path.dirname(base)
             left_in_folder[d] -= 1
             if left_in_folder[d] == 0:
-                finish_folder(d, jobs, det, min_score, a.out, info, wd)
+                finish_folder(d, jobs, det, min_score, a.out, info, wd, names)
             continue
-        del y
+        del y, ys
         tw.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), site_of(src), src, sr, f"{hours:.4f}", len(prob),
                      f"{t_load:.1f}", f"{waited:.1f}", f"{t3 - t1:.1f}", "0", f"{t4 - t3:.2f}",
                      f"{t4 - t0:.1f}", len(rows), f"{float(prob.max()) if len(prob) else 0:.4f}"])
@@ -756,12 +1164,14 @@ def run(a, wd):
         d = os.path.dirname(base)
         left_in_folder[d] -= 1
         if left_in_folder[d] == 0:
-            finish_folder(d, jobs, det, min_score, a.out, info, wd)
+            finish_folder(d, jobs, det, min_score, a.out, info, wd, names)
     pool.shutdown(wait=False, cancel_futures=True)
     tf.close()
     missing = write_summary(a.out, jobs, info, min_score, failed)
-    n = write_all_csv(a.out, jobs, det.rule, min_score)
-    log(f"every rumble in one list for Excel: {os.path.join(a.out, ALL_CSV)} ({n} rumbles)")
+    n_all, n_sites, all_path = all_sites(a.out, names, by_out_folder(jobs))
+    log(f"all sites in one table: {all_path} ({n_all} rumbles from {n_sites} site(s))")
+    n, csv_path = write_all_csv(a.out, jobs, det.rule, min_score, names)
+    log(f"every rumble in one list for Excel: {csv_path} ({n} rumbles)")
     log(f"done with {done_hours:,.1f} h of audio in {fmt_dur(time.time() - t_start)}")
     if failed:
         log(f"WARNING: {len(failed)} recording(s) could not be analysed; the list and the reasons are in "
@@ -775,18 +1185,20 @@ def run(a, wd):
     return DRIVE_GONE if stopped else 0
 
 
-def timed_load(path):
+def timed_load(path, rates=(AVES_SR,)):
     t0 = time.time()
-    y = load_audio(path)
+    y = load_audio(path, rates)
     return y, time.time() - t0
 
 
-def finish_folder(d, jobs, det, min_score, out, info, wd):
+def finish_folder(d, jobs, det, min_score, out, info, wd, names):
     wd.beat(f"writing the table for the whole folder {d}")
-    files = by_out_folder(jobs).get(d, [])
+    groups = by_out_folder(jobs)
+    files = groups.get(d, [])
     if any(os.path.exists(long_path(b + PROBS_SUFFIX)) for _, b in files):
-        n = folder_table(d, files, det.rule, min_score)
-        log(f"folder done: {os.path.join(d, FOLDER_TABLE)} ({n} rumbles)")
+        n, name = folder_table(d, files, det.rule, min_score, names)
+        log(f"folder done: {os.path.join(d, name)} ({n} rumbles)")
+        all_sites(out, names, groups)
     write_summary(out, jobs, info, min_score, [])
 
 
@@ -840,7 +1252,8 @@ def write_summary(out, jobs, info, min_score, failed):
     tot = {k: sum(r[k] for r in rows) for k in ("recordings", "done", "could_not_read", "hours", "rumbles", "too_short")}
     missing = tot["recordings"] - tot["done"]
     md = ["# Rumble detection summary", "",
-          f"Updated {time.strftime('%Y-%m-%d %H:%M')}. Detector: {info['detector']}. "
+          f"Updated {time.strftime('%Y-%m-%d %H:%M')}. Detector: {info.get('model_label', MODELS['fpi'])} "
+          f"({info['detector']}). Project {info.get('project', '?')}, deployment {info.get('deployment', '?')}. "
           f"Tables keep detections with a Score of at least {min_score:.4f}"
           + (" (the standard cut-off)." if abs(min_score - info["cut_off"]) < 1e-9 else
              f" (the standard cut-off is {info['cut_off']:.4f})."), "",
@@ -878,57 +1291,71 @@ def recording_start(path):
         return None
 
 
-def write_all_csv(out, jobs, rule, min_score):
-    """all_rumbles.csv: every rumble of every recording in one list that opens in Excel, with its
-    date and clock time when the file name says when the recording started."""
+def write_all_csv(out, jobs, rule, min_score, names):
+    """<project>_<deployment>_all_rumbles.csv: every rumble of every recording in one list that opens
+    in Excel, with its date and clock time when the file name says when the recording started."""
     import datetime as dt
-    import numpy as np
     rows = []
     for src, base in jobs:
-        p = long_path(base + PROBS_SUFFIX)
-        if not os.path.exists(p):
+        got = saved_rows(base, rule, min_score, src)
+        if got is None:
             continue
-        prob = np.load(p).astype(np.float32)
         t0 = recording_start(src)
-        for bt, et, _, _, sc in file_rows(prob, rule, min_score, src):
+        for bt, et, _, _, sc in got[0]:
             when = t0 + dt.timedelta(seconds=round(bt)) if t0 else None
             rows.append([site_of(src), os.path.basename(src), when.strftime("%Y-%m-%d") if when else "",
                          when.strftime("%H:%M:%S") if when else "", f"{bt:.2f}", f"{et:.2f}", f"{et - bt:.2f}",
                          f"{sc:.4f}", os.path.relpath(base, out) + TABLE_SUFFIX, src])
-    tmp = os.path.join(out, ALL_CSV + ".tmp")
+    name = all_sites_name(names, "_" + ALL_CSV)
+    old = os.path.join(out, ALL_CSV)  # the name before 2026-11-12
+    if os.path.exists(long_path(old)):
+        try:
+            os.remove(long_path(old))
+        except OSError:
+            pass
+    tmp = os.path.join(out, name + ".tmp")
     with open(long_path(tmp), "w", newline="", encoding="utf-8-sig") as f:  # the BOM lets Excel read it right
         w = csv.writer(f)
         w.writerow(["Site", "Recording", "Date", "Time", "Begin (s into recording)", "End (s into recording)",
                     "Duration (s)", "Score", "Raven table", "Recording path"])
         w.writerows(rows)
+    path = os.path.join(out, name)
     try:
-        os.replace(long_path(tmp), long_path(os.path.join(out, ALL_CSV)))
+        os.replace(long_path(tmp), long_path(path))
     except PermissionError:  # open in Excel right now: leave a copy next to it
-        alt = os.path.join(out, f"all_rumbles_{time.strftime('%Y%m%d_%H%M%S')}.csv")
-        os.replace(long_path(tmp), long_path(alt))
-        log(f"WARNING {ALL_CSV} is open in another program (Excel?); wrote {alt} instead")
-    return len(rows)
+        path = os.path.join(out, f"{name[:-4]}_{time.strftime('%Y%m%d_%H%M%S')}.csv")
+        os.replace(long_path(tmp), long_path(path))
+        log(f"WARNING {name} is open in another program (Excel?); wrote {path} instead")
+    return len(rows), path
 
 
-def write_about(out, min_score, cut_off):
+def write_about(out, min_score, cut_off, label=MODELS["fpi"], names=("project", "deployment")):
+    p, d = names
     text = f"""WHAT IS IN THIS FOLDER
 ======================
 
-Made by the elephant rumble detector (ElephantRumbleDetector, README.md).
+Made by the elephant rumble detector (ElephantRumbleDetector, see the Tutorial PDF).
+Detector: {label}. Project: {p}. Deployment: {d}.
 
 The folders here mirror the folders of the recordings. In each one:
 
-  _all_rumbles.txt          ONE RAVEN TABLE FOR THE WHOLE FOLDER (usually one site): every rumble
+  {p}_{d}_<site>_all_rumbles.txt
+                            ONE RAVEN TABLE FOR THE WHOLE FOLDER (usually one site): every rumble
                             found in its recordings, one recording after another. Open it in Raven
                             Pro over the folder's sound files ("File > Open Sound Files", select them
                             all, then "File > Open Selection Table").
   <recording>.rumbles.txt   The Raven table of one recording.
-  <recording>.probs.npy     The rumble probability of every 0.64 s. You don't need to open these;
-                            they let the cut-off be changed later in seconds (see the README).
+  <recording>.probs.npy     The detector's scores (and .events.npy for the proposed approach). You
+                            don't need to open these; they let the cut-off be changed later in
+                            seconds (see the Tutorial).
 
 In this folder:
 
-  all_rumbles.csv           EVERY RUMBLE IN ONE LIST, for Excel (double-click it): site,
+  All sites\\              A copy of every site's combined table, and
+                            {p}_{d}_all_sites_rumbles.txt: every site in one table
+                            (with a Site column).
+  {p}_{d}_all_rumbles.csv
+                            EVERY RUMBLE IN ONE LIST, for Excel (double-click it): site,
                             recording, date and clock time (from the file name), start and end
                             in the recording, score.
   summary.md / summary.csv  Per site: recordings done, hours, rumbles found, rumbles per day.
@@ -954,32 +1381,39 @@ def cmd_table(a):
     info = json.load(open(dj))
     rule = info["rule"]
     min_score = info["cut_off"] if a.min_score is None else a.min_score
+    if a.project or a.deployment or "project" not in info:
+        g = guess_names((info.get("inputs") or [a.out])[0]) if (info.get("inputs") and os.path.exists(info["inputs"][0])) \
+            else (info.get("project", "project"), info.get("deployment") or safe_name(os.path.basename(a.out)))
+        info["project"] = safe_name(a.project or info.get("project") or g[0])
+        info["deployment"] = safe_name(a.deployment or info.get("deployment") or g[1])
+    names = (info["project"], info["deployment"])
     src_of = {}
     timing = os.path.join(a.out, "timings.csv")
     if os.path.exists(timing):  # the original audio paths, for the Begin Path column
         for r in csv.DictReader(open(timing)):
             src_of[os.path.splitext(os.path.basename(r["file"]))[0]] = r["file"]
     jobs = []
-    for dirpath, dirs, names in os.walk(a.out):
-        dirs.sort()
-        for n in sorted(names):
+    for dirpath, dirs, fnames in os.walk(a.out):
+        dirs[:] = sorted(x for x in dirs if x != ALL_SITES_DIR)
+        for n in sorted(fnames):
             if n.endswith(PROBS_SUFFIX):
                 b = os.path.join(dirpath, n[:-len(PROBS_SUFFIX)])
                 jobs.append((src_of.get(os.path.basename(b), os.path.basename(b) + ".wav"), b))
     n = 0
     for src, base in jobs:
-        prob = np.load(long_path(base + PROBS_SUFFIX)).astype(np.float32)
-        rows = file_rows(prob, rule, min_score, src)
+        rows = saved_rows(base, rule, min_score, src)[0]
         write_table(base + TABLE_SUFFIX, rows)
         n += len(rows)
-    for d, files in by_out_folder(jobs).items():
-        folder_table(d, files, rule, min_score)
+    groups = by_out_folder(jobs)
+    for d, files in groups.items():
+        folder_table(d, files, rule, min_score, names)
+    all_sites(a.out, names, groups)
     info["min_score_in_tables"] = min_score
     with open(dj, "w") as f:
         json.dump(info, f, indent=1)
     write_summary(a.out, jobs, info, min_score, [])
-    write_all_csv(a.out, jobs, rule, min_score)
-    write_about(a.out, min_score, info["cut_off"])
+    write_all_csv(a.out, jobs, rule, min_score, names)
+    write_about(a.out, min_score, info["cut_off"], info.get("model_label", MODELS["fpi"]), names)
     log(f"rewrote {len(jobs)} tables keeping Scores of at least {min_score}: {n} rumbles. summary.md updated.")
     return 0
 
@@ -997,25 +1431,31 @@ def cmd_setup(a):
     else:
         log("no NVIDIA graphics card found: the detector will run on the processor (works, but much slower)")
     get_aves_files()
-    det = Detector(a.model_dir, device=pick_device(a.device))
-    t = np.arange(60 * 8000) / 8000  # one minute of made-up 8 kHz audio
-    y = torch.from_numpy((0.05 * np.random.default_rng(0).standard_normal(len(t))).astype(np.float32))
+    keys = [k for k in ("fpi", "proposed") if model_ready(k, a.model_dir)]
+    if "proposed" in keys:
+        get_dasheng_file()
     from scipy.signal import resample_poly
-    y = torch.from_numpy(resample_poly(y.numpy(), 1, 16).astype(np.float32))
-    t0 = time.time()
-    prob = det.probs(y)
-    log(f"test on one minute of audio: {len(prob)} frames in {time.time() - t0:.1f} s")
-    if len(prob) < 90:
-        sys.exit("SOMETHING IS WRONG: the test gave too few results. Please send this window to Amogh.")
-    log("ALL GOOD. The detector is ready.")
+    y8k = (0.05 * np.random.default_rng(0).standard_normal(60 * 8000)).astype(np.float32)  # one minute of 8 kHz noise
+    ys = [torch.from_numpy(resample_poly(y8k, 1, 16).astype(np.float32)),
+          torch.from_numpy(resample_poly(y8k, 1, 8).astype(np.float32))]
+    for key in keys:
+        det = make_detector(key, a.model_dir, device=pick_device(a.device))
+        t0 = time.time()
+        prob, _ = det.analyse(ys if det.events else ys[0])
+        log(f"test of the {MODELS[key]} on one minute of audio: {len(prob)} frames in {time.time() - t0:.1f} s")
+        if len(prob) < 90:
+            sys.exit("SOMETHING IS WRONG: the test gave too few results. Please send this window to Bobbi Estabrook (bje37@cornell.edu) and Daniela Hedwig (dh646@cornell.edu).")
+    if "proposed" not in keys:
+        log("NOTE: the proposed approach's model files are not in model\\proposed, so only the FruitPunch "
+            "improved model can be used.")
+    log("ALL GOOD. The detector is ready: double-click '2 - Find rumbles.bat'.")
     return 0
 
 
 def default_out(inp):
     home = os.path.expanduser("~")
-    onedrive = os.environ.get("OneDrive")
-    for desk in ([os.path.join(onedrive, "Desktop")] if onedrive else []) + [os.path.join(home, "Desktop")]:
-        if os.path.isdir(desk):
+    for desk in (os.path.join(os.environ.get("OneDrive", ""), "Desktop"), os.path.join(home, "Desktop")):
+        if desk and os.path.isdir(desk):
             break
     else:
         desk = home
@@ -1040,8 +1480,7 @@ def interactive(given=None):
             inp, given = clean_path(given), None
         else:
             print("  Which recordings? Paste the path of a deployment folder, a site folder or one")
-            print("  sound file (Windows: in File Explorer click the address bar, Ctrl+C, then right-click"
-                  " here; Mac: drag the folder into this window), then press Enter.")
+            print("  sound file (in File Explorer: click the address bar, Ctrl+C, then right-click here).")
             inp = clean_path(ask("  Recordings: "))
         if not inp:
             continue
@@ -1061,6 +1500,18 @@ def interactive(given=None):
             continue
         break
     print(f"\n  Results: {out}\n")
+    model = "fpi"
+    if model_ready("proposed"):
+        print("  Which detector?")
+        print("    1  Proposed approach (AVES + Dasheng + checker): fewer false alarms, a bit slower")
+        print("    2  FruitPunch improved model (AVES only)")
+        model = "fpi" if ask("  Press Enter for 1, or type 2: ").strip() == "2" else "proposed"
+    print(f"\n  Detector: {MODELS[model]}\n")
+    project, deployment = guess_names(inp)
+    print(f"  The combined tables will be named {project}_{deployment}_<site>{FOLDER_TABLE}")
+    project = safe_name(ask(f"  Project (press Enter for {project}): ").strip() or project)
+    deployment = safe_name(ask(f"  Deployment (press Enter for {deployment}): ").strip() or deployment)
+    print()
     n = os.cpu_count() or 1
     if has_nvidia_gpu():
         cores = 0
@@ -1070,7 +1521,8 @@ def interactive(given=None):
         cores = ask_cores(n)
     if os.path.exists(os.path.join(out, "detector.json")):
         print("  This results folder already has results: recordings that are done will be skipped.\n")
-    cmd = [sys.executable, os.path.abspath(__file__), "run", inp, "--out", out] + (["--cores", str(cores)] if cores else [])
+    cmd = [sys.executable, os.path.abspath(__file__), "run", inp, "--out", out, "--model", model,
+           "--project", project, "--deployment", deployment] + (["--cores", str(cores)] if cores else [])
     cmd += os.environ.get("RUMBLE_TEST_ARGS", "").split()  # only for the tests
     return run_with_restarts(cmd, out)
 
@@ -1121,7 +1573,8 @@ def run_with_restarts(cmd, out):
         print("  on the same folder: it carries on where it stopped.")
     else:
         print("  It stopped with a problem (see the messages above). Running it again carries on where it")
-        print("  stopped. If it keeps happening, send run_log.txt from the results folder to Amogh.")
+        print("  stopped. If it keeps happening, send run_log.txt from the results folder to")
+        print("  Bobbi Estabrook (bje37@cornell.edu) and Daniela Hedwig (dh646@cornell.edu).")
     if os.name == "nt" and os.path.isdir(out):
         try:
             os.startfile(out)
@@ -1170,6 +1623,10 @@ def main(argv=None):
     p.add_argument("--out", help="where the results go (can be on the network drive)")
     p.add_argument("--min-score", type=float, default=None,
                    help="keep detections scoring at least this (default: the standard cut-off; 0 keeps all)")
+    p.add_argument("--model", choices=list(MODELS), default=None,
+                   help="proposed (default when its files are there): the proposed approach; fpi: the FruitPunch improved model")
+    p.add_argument("--project", default="", help="project name for the combined tables (default: guessed from the path)")
+    p.add_argument("--deployment", default="", help="deployment name for the combined tables (default: guessed)")
     p.add_argument("--model-dir", default=MODEL_DIR, help=argparse.SUPPRESS)
     p.add_argument("--cores", type=int, default=0,
                    help="processor cores the detector may use (default: all); leaves the rest free")
@@ -1198,6 +1655,20 @@ def main(argv=None):
     for r in a.inputs:
         if os.path.isdir(r) and is_under(a.out, r):
             sys.exit(f"The results folder {a.out} is inside the recordings folder {r}; pick a folder outside it.")
+    a.model = a.model or ("proposed" if model_ready("proposed", a.model_dir) else "fpi")
+    if not model_ready(a.model, a.model_dir):
+        sys.exit(f"The {MODELS[a.model]} is not in this package (model folder missing). Choose the other one.")
+    dj = os.path.join(a.out, "detector.json")
+    if os.path.exists(dj):  # never mix two detectors' results in one folder
+        prev = json.load(open(dj)).get("model_key", "fpi")
+        if prev != a.model:
+            sys.exit(f"The results folder {a.out} already has results of the {MODELS[prev]}. Choose another "
+                     f"results folder for the {MODELS[a.model]}, or choose the {MODELS[prev]} to carry on.")
+        prev_info = json.load(open(dj))
+        a.project = a.project or prev_info.get("project", "")
+        a.deployment = a.deployment or prev_info.get("deployment", "")
+    g = guess_names(a.inputs[0])
+    a.project, a.deployment = safe_name(a.project or g[0]), safe_name(a.deployment or g[1])
     return cmd_run(a)
 
 

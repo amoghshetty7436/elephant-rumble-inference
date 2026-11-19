@@ -106,8 +106,11 @@ def main():
             return failed("could not install PyTorch.")
         if run(pip + ["install", "-r", os.path.join(HERE, "requirements.txt")]) != 0:
             return failed("could not install the other packages.")
+        # Dasheng (the proposed approach's second sound model); its other requirements are only for training it
+        if run(pip + ["install", "dasheng==0.0.9", "--no-deps"]) != 0:
+            return failed("could not install Dasheng.")
 
-    say("[4/4] Downloading AVES (378 MB, once) and testing the detector...")
+    say("[4/4] Downloading AVES (378 MB) and Dasheng (342 MB), once, and testing both detectors...")
     if os.path.exists(USE_CPU):
         os.remove(USE_CPU)
     det = [py, os.path.join(HERE, "rumble_detector.py"), "setup"]
