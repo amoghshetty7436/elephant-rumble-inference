@@ -101,6 +101,12 @@ def test_paper_extras_and_rebuild_end_to_end(source, monkeypatch):  # noqa: F811
     md = (paper / "paper_extras.md").read_text()
     for title in ("confidence intervals", "Ensemble size", "combined", "matching rule", "Breakdown"):
         assert title in md, title
+    raw = paper / "raw" / pe.safe_name(pe.FINAL)
+    for split, _ in pe.SPLITS:
+        for kind in ("detections", "rumbles", "per_recording", "pr_curve"):
+            assert (raw / f"{split}_{kind}.csv").exists(), (split, kind)
+    det = (raw / "sampleA_detections.csv").read_text().splitlines()
+    assert det[0].startswith("pool,recording,start_s") and len(det) > 1
     ci = json.load(open(paper / "ci.json"))
     fin = ci["sets"]["sampleA"][pe.FINAL]["80"]
     assert fin["recall_ci"][0] <= fin["recall"] <= fin["recall_ci"][1]

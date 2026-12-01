@@ -23,11 +23,13 @@ $Log = "$Config\_paper\chain_log.txt"
 function Step($name, [scriptblock]$body) {
     $t0 = Get-Date
     "$(Get-Date -Format 'yyyy-MM-dd HH:mm') START $name" | Tee-Object -FilePath $Log -Append
+    $global:LASTEXITCODE = 0
     try {
         & $body
         $ok = ($LASTEXITCODE -eq 0 -or $null -eq $LASTEXITCODE)
     } catch {
         $ok = $false
+        $global:LASTEXITCODE = 1
         "$_" | Tee-Object -FilePath $Log -Append
     }
     $mins = [int]((Get-Date) - $t0).TotalMinutes
@@ -35,23 +37,43 @@ function Step($name, [scriptblock]$body) {
     "$(Get-Date -Format 'yyyy-MM-dd HH:mm') $state $name after $mins min" | Tee-Object -FilePath $Log -Append
 }
 
-# 1. Confidence intervals, ensemble size, score combination, matching rule, breakdown (about 2-4 h)
-Step "1 paper_extras" { & $Py tools\paper_extras.py all --source $Source }
-
-# 2. First rebuild of the final model with new seeds (about 10-15 h)
-Step "2 rebuild seeds 10-14" { & $Py tools\rebuild.py --seed 10 --source $Source }
-
-# 3. Published detectors on our test days: EarthToolsMaker (about 4-6 h), then DeepForestSound (GPU, about 8-12 h)
-if ((Test-Path $EtmRepo) -and (Test-Path $DfsRepo)) {
-    Step "3a list files" { & $Py tools\baselines\compare.py list --source $Source --out $Baseline }
-    Step "3b EarthToolsMaker" { & $EtmPy tools\baselines\run_etm.py --etm-repo $EtmRepo --list "$Baseline\files.tsv" --out "$Baseline\etm" }
-    Step "3c DeepForestSound" { & $DfsPy tools\baselines\run_dfs.py --dfs-repo $DfsRepo --list "$Baseline\files.tsv" --out "$Baseline\dfs" }
-    Step "3d score baselines" { & $Py tools\baselines\compare.py score --source $Source --out $Baseline --ours "$Config\_study\final.json" }
-} else {
-    "$(Get-Date -Format 'yyyy-MM-dd HH:mm') SKIPPED 3: $EtmRepo or $DfsRepo missing (see results\baselines\run-baselines-steps.md, steps 1-4)" | Tee-Object -FilePath $Log -Append
+# Software versions and the exact code commit, kept for the paper's methods section
+Step "0 versions" {
+    git rev-parse HEAD | Out-File "$Config\_paper\code_commit.txt"
+    & $Py -m pip freeze | Out-File "$Config\_paper\env_ours.txt"
+    if (Test-Path $EtmPy) { & $EtmPy -m pip freeze | Out-File "$Config\_paper\env_etm.txt" }
+    if (Test-Path $DfsPy) { & $DfsPy -m pip freeze | Out-File "$Config\_paper\env_dfs.txt" }
+    if (Test-Path $EtmRepo) { git -C $EtmRepo rev-parse HEAD | Out-File "$Config\_paper\etm_commit.txt" }
+    if (Test-Path $DfsRepo) { git -C $DfsRepo rev-parse HEAD | Out-File "$Config\_paper\dfs_commit.txt" }
 }
 
-# 4. Second rebuild (about 10-15 h); the last step, so it can be dropped if time runs out
+# 1. The two published detectors on our test days, first.
+#    1a lists the files; 1b/1c run each tool on 2 files as a quick check (minutes) so a wrong
+#    setting shows up before the long runs; 1d EarthToolsMaker (about 4-6 h); 1e DeepForestSound
+#    (GPU, about 8-12 h); 1f scores both and our model with the same ELP matching rule.
+if ((Test-Path $EtmRepo) -and (Test-Path $DfsRepo)) {
+    Step "1a list files" { & $Py tools\baselines\compare.py list --source $Source --out $Baseline }
+    Step "1b check EarthToolsMaker on 2 files" { & $EtmPy tools\baselines\run_etm.py --etm-repo $EtmRepo --list "$Baseline\files.tsv" --out "$Baseline\check_etm" --limit 2 }
+    $etmOk = ($LASTEXITCODE -eq 0)
+    Step "1c check DeepForestSound on 2 files" { & $DfsPy tools\baselines\run_dfs.py --dfs-repo $DfsRepo --list "$Baseline\files.tsv" --out "$Baseline\check_dfs" --limit 2 }
+    $dfsOk = ($LASTEXITCODE -eq 0)
+    if ($etmOk) { Step "1d EarthToolsMaker" { & $EtmPy tools\baselines\run_etm.py --etm-repo $EtmRepo --list "$Baseline\files.tsv" --out "$Baseline\etm" } }
+    else { "$(Get-Date -Format 'yyyy-MM-dd HH:mm') SKIPPED 1d: the EarthToolsMaker check failed, see above" | Tee-Object -FilePath $Log -Append }
+    if ($dfsOk) { Step "1e DeepForestSound" { & $DfsPy tools\baselines\run_dfs.py --dfs-repo $DfsRepo --list "$Baseline\files.tsv" --out "$Baseline\dfs" } }
+    else { "$(Get-Date -Format 'yyyy-MM-dd HH:mm') SKIPPED 1e: the DeepForestSound check failed, see above" | Tee-Object -FilePath $Log -Append }
+    Step "1f score baselines" { & $Py tools\baselines\compare.py score --source $Source --out $Baseline --ours "$Config\_study\final.json" }
+} else {
+    "$(Get-Date -Format 'yyyy-MM-dd HH:mm') SKIPPED 1: $EtmRepo or $DfsRepo missing (see results\baselines\run-baselines-steps.md, steps 1-4)" | Tee-Object -FilePath $Log -Append
+}
+
+# 2. Raw outputs of our models (every detection, every rumble, PR curves), confidence intervals,
+#    ensemble size, score combination, matching rule, breakdown (about 2-4 h)
+Step "2 paper_extras" { & $Py tools\paper_extras.py all --source $Source }
+
+# 3. First rebuild of the final model with new seeds (about 10-15 h)
+Step "3 rebuild seeds 10-14" { & $Py tools\rebuild.py --seed 10 --source $Source }
+
+# 4. Second rebuild (about 10-15 h); the last long step, so it can be dropped if time runs out
 Step "4 rebuild seeds 20-24" { & $Py tools\rebuild.py --seed 20 --source $Source }
 
 # 5. Round 2 and the rebuilds side by side (a minute)

@@ -4,6 +4,11 @@ Extra analyses for the paper, from the models round 2 already trained. Nothing i
 retrained: the saved heads and checkers are re-run on the cached fingerprints, and every
 cut-off is the one each model got on the validation days (80% or 85% recall there).
 
+  dump        Saves the raw material for every later table and figure, per model and per set
+              (validation, Sample A, Sample B, vehicle): every detection (recording, start,
+              end, score, whether it hit a rumble), every labelled rumble (start, length, best
+              score reaching it), per-recording counts at the validation cut-offs, and the
+              full precision-recall curve. Folder <out>\\_paper\\raw\\<model>\\.
   ci          95% confidence intervals for recall, precision and false alarms per hour on
               each test set (bootstrap over recording days, or over sites with --cluster site),
               average precision (AP) over all cut-offs, and paired differences between the
@@ -52,7 +57,7 @@ DEFAULT_MODELS = ["aves#0", "aves_ens", "dasheng_ens", "dasheng06b_ens", "late_e
                   "late_ens+efficientnet_b0", "late_ens+resnet18_x5", FINAL]
 TESTS = [("sampleA", "Sample A"), ("sampleB", "Sample B"), ("vehicle", "Vehicle days")]
 SPLITS = [("validation", "Validation")] + TESTS
-PARTS = ["ci", "ensemble", "fusion", "matching", "breakdown"]
+PARTS = ["dump", "ci", "ensemble", "fusion", "matching", "breakdown"]
 BOOT = 2000
 SUBSETS = 5             # random subsets per ensemble size
 MATCH_RULES = [("ELP 1% overlap (ours)", 0.01, 0.0), ("10% overlap (Keen et al. 2017)", 0.10, 0.0),
@@ -240,6 +245,57 @@ def with_split(lab, split, elp_days):
 ################################################################################
 # parts
 ################################################################################
+
+def safe_name(name):
+    return name.replace("+", "_plus_").replace("#", "_run")
+
+
+def part_dump(lab, a):
+    """Every detection, every rumble, per-recording counts and the PR curve, per model and set."""
+    import numpy as np
+    models = a.models or DEFAULT_MODELS
+    lines = ["## 0. Raw material saved", "", "Folder `_paper\\raw\\<model>\\`, one set of files per data set:", "",
+             "| Model | Set | Recordings | Detections | Rumbles | Cut-off (80% on validation) |", "|---|---|---|---|---|---|"]
+    for name in models:
+        try:
+            lab.result(name)
+        except KeyError as e:
+            log(f"skipped: {e}")
+            continue
+        folder = os.path.join("raw", safe_name(name))
+        cut80, cut85 = lab.cut(name, 80), lab.cut(name, 85)
+        for split, _ in SPLITS:
+            lab.report(f"dump: {name} on {split}")
+            ev = lab.events(name, split)
+            rows = lab.rows(ev, split)
+            det, rum, per = [], [], []
+            for r in rows:
+                (p, k), (s, e, v) = r["day"], ev.get(r["day"], ([], [], []))
+                det += [[p, k, f"{x * dc.FRAME_SECONDS:.2f}", f"{(y + 1) * dc.FRAME_SECONDS:.2f}", f"{sc:.6f}", int(h)]
+                        for x, y, sc, h in zip(s, e, v, r["hit"])]
+                rum += [[p, k, f"{t0:.2f}", f"{ln:.2f}", "" if not np.isfinite(b) else f"{b:.6f}"]
+                        for t0, ln, b in zip(r["start"], r["length"], r["best"])]
+                for rec, cut in (("80", cut80), ("85", cut85)):
+                    if cut is not None:
+                        c = counts([r], cut)[0]
+                        per.append([p, k, rec, f"{cut:.3f}", f"{r['hours']:.4f}"] + [int(x) for x in c[:4]])
+            lab.write_csv(os.path.join(folder, f"{split}_detections.csv"),
+                          ["pool", "recording", "start_s", "end_s", "score", "hits_rumble"], det)
+            lab.write_csv(os.path.join(folder, f"{split}_rumbles.csv"),
+                          ["pool", "recording", "start_s", "length_s", "best_score_reaching_it"], rum)
+            lab.write_csv(os.path.join(folder, f"{split}_per_recording.csv"),
+                          ["pool", "recording", "recall_target", "cut_off", "hours", "detections",
+                           "true_detections", "rumbles_found", "rumbles"], per)
+            sw = cd.sweep_events(lab.truth(split), ev)
+            keys = ["threshold", "detections", "true_detections", "fp", "rumbles_found", "precision", "recall",
+                    "fp_per_hour"]
+            lab.write_csv(os.path.join(folder, f"{split}_pr_curve.csv"), keys,
+                          [[(sw[k][i] if hasattr(sw[k], "__len__") else sw[k]) for k in keys]
+                           for i in range(len(sw["threshold"]))])
+            lines.append(f"| {name} | {split} | {len(rows)} | {len(det)} | {len(rum)} | {f3(cut80)} |")
+    lab.save("dump", {"models": models, "splits": [s for s, _ in SPLITS]})
+    return lines + [""]
+
 
 def part_ci(lab, a):
     import numpy as np
@@ -607,7 +663,7 @@ def main(argv=None):
             sys.exit(f"round 2's final model {FINAL} has no results yet: run round2.py first")
         done = lab.jload(os.path.join(paper, "sections.json")) or {}
         todo = PARTS if a.part == "all" else [a.part]
-        fns = dict(ci=part_ci, ensemble=part_ensemble, fusion=part_fusion, matching=part_matching,
+        fns = dict(dump=part_dump, ci=part_ci, ensemble=part_ensemble, fusion=part_fusion, matching=part_matching,
                    breakdown=part_breakdown)
         for part in todo:
             if part in done and not a.redo and a.part == "all":
