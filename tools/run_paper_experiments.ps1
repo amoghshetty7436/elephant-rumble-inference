@@ -73,10 +73,25 @@ Step "2 paper_extras" { & $Py tools\paper_extras.py all --source $Source }
 # 3. First rebuild of the final model with new seeds (about 10-15 h)
 Step "3 rebuild seeds 10-14" { & $Py tools\rebuild.py --seed 10 --source $Source }
 
-# 4. Second rebuild (about 10-15 h); the last long step, so it can be dropped if time runs out
+# 4. Second rebuild (about 10-15 h)
 Step "4 rebuild seeds 20-24" { & $Py tools\rebuild.py --seed 20 --source $Source }
 
-# 5. Round 2 and the rebuilds side by side (a minute)
-Step "5 rebuild summary" { & $Py tools\rebuild.py summary --source $Source }
+# 5. Checker window length: 16, 24, 48, 64 s next to the final 32 s (about 1-2 days)
+Step "5 checker window" { & $Py tools\checker_window.py --source $Source }
+
+# 6. Training data: 25% and 50% of the training days, and 3 leave-sites-out runs (about 1 day)
+Step "6 data studies" { & $Py tools\data_studies.py --source $Source }
+
+# 7. Speed-up factor: AVES 16x-64x, Dasheng 8x and 32x (about 1-2 days; resumes, skips what is done;
+#    needs about 80 GB free while one speed's fingerprints exist)
+Step "7 speed-up" { & $Py tools\speedup.py --source $Source }
+
+# 8. Third rebuild (about 10-15 h), so the spread of the final model rests on 4 builds
+Step "8 rebuild seeds 30-34" { & $Py tools\rebuild.py --seed 30 --source $Source }
+
+# 9. Tables over everything above (minutes)
+Step "9a rebuild summary" { & $Py tools\rebuild.py summary --source $Source }
+Step "9b checker window summary" { & $Py tools\checker_window.py summary --source $Source }
+Step "9c data studies summary" { & $Py tools\data_studies.py summary --source $Source }
 
 "$(Get-Date -Format 'yyyy-MM-dd HH:mm') ALL FINISHED" | Tee-Object -FilePath $Log -Append
