@@ -81,7 +81,8 @@
   "efficientnet_b0_checker3.pth",
   "efficientnet_b0_checker4.pth"
  ],
- "cut_off": 0.87,
+ "cut_off": 0.5,
+ "cut_off_before_2026_12": 0.87,
  "cut_off_85": 0.8,
  "validation_score": [
   0.0657777361429514,

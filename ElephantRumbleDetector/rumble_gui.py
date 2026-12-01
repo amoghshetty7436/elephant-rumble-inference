@@ -149,12 +149,12 @@ class App:
         fm.grid(row=3, column=1, columnspan=3, sticky="w")
         have_proposed = rd.model_ready("proposed")
         self.model = tk.StringVar(value="proposed" if have_proposed else "fpi")
-        rb = ttk.Radiobutton(fm, text="Proposed approach (recommended): fewer false alarms, a little slower",
+        rb = ttk.Radiobutton(fm, text="Proposed approach (recommended): finds more rumbles, a little slower",
                              variable=self.model, value="proposed", command=self.input_changed)
         rb.pack(anchor="w")
         if not have_proposed:
             rb.configure(state="disabled")
-        ttk.Radiobutton(fm, text="FruitPunch improved model: faster, more false alarms to check",
+        ttk.Radiobutton(fm, text="FruitPunch improved model: faster, misses more rumbles",
                         variable=self.model, value="fpi", command=self.input_changed).pack(anchor="w")
         # cut-off for this run (the standard one unless changed); "Change cut-off..." can still change it later
         fc = ttk.Frame(main)
@@ -165,7 +165,7 @@ class App:
         self.cut_box.pack(side="left", padx=(6, 0))
         self.cut_hint = ttk.Label(fc, text="", style="Hint.TLabel")
         self.cut_hint.pack(side="left", padx=(10, 0))
-        ttk.Label(main, text="Standard: both find about 80% of rumbles. Lower: more rumbles and more false alarms.",
+        ttk.Label(main, text="Lower: more rumbles and more false alarms. Higher: fewer false alarms, more missed rumbles.",
                   style="Hint.TLabel").grid(row=5, column=1, columnspan=3, sticky="w", pady=(0, 8))
         self.cut_for = None
         self.set_cut_choices()

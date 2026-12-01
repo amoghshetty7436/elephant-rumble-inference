@@ -3,8 +3,8 @@
 Elephant rumble detector (Elephant Listening Project).
 
 Finds forest elephant rumbles in sound recordings and writes Raven selection tables.
-Two detectors to choose from (--model), each with its alarm rule and the cut-off that found 80%
-of the rumbles on the validation days:
+Two detectors to choose from (--model), each with its alarm rule and standard cut-off (0.5 for the
+proposed approach, 0.993 for the FruitPunch improved model):
 
   proposed  the proposed approach (late_ens+efficientnet_b0_x5): AVES and Dasheng, 10 classifier
             heads averaged, then every alarm re-scored by 5 EfficientNet-B0 checkers on its
@@ -1366,8 +1366,8 @@ In this folder:
   detector.json             Which detector, settings and computer made these results.
 
 The Score column: how sure the detector is (0 to 1). These tables keep detections scoring at
-least {min_score:.4f} (the standard cut-off is {cut_off:.4f}, which found 80% of the rumbles on the
-validation days). Each detection box spans 5-250 Hz; the times are what to check.
+least {min_score:.4f} (the standard cut-off is {cut_off:.4f}; the Tutorial says what each cut-off
+found on ELP's test days). Each detection box spans 5-250 Hz; the times are what to check.
 """
     with open(os.path.join(out, "ABOUT THESE RESULTS.txt"), "w", encoding="utf-8") as f:
         f.write(text)

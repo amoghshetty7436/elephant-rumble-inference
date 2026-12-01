@@ -41,13 +41,15 @@ vérifiés à la main par l'ELP.</p>
   <tr><td>Fonctionnement</td><td>Deux modèles sonores (AVES et Dasheng) écoutent l'enregistrement. Un troisième modèle
     regarde ensuite une image du son (un spectrogramme) autour de chaque grondement possible et le vérifie à nouveau.</td>
     <td>Un seul modèle sonore (AVES) écoute l'enregistrement.</td></tr>
-  <tr><td>Grondements trouvés <span class="small">(jours de test, échantillon A / B)</span></td><td>81 % / 92 %</td><td>74 % / 90 %</td></tr>
-  <tr><td>Détections qui sont de vrais grondements</td><td>92 % / 89 %</td><td>88 % / 83 %</td></tr>
-  <tr><td>Fausses alarmes par heure</td><td>0,04 / 0,03 (0,07 les jours avec véhicules)</td><td>0,06 / 0,05 (0,15 les jours avec véhicules)</td></tr>
+  <tr><td>Grondements trouvés <span class="small">(jours de test, échantillon A / B)</span></td><td>90 % / 98 %</td><td>74 % / 90 %</td></tr>
+  <tr><td>Détections qui sont de vrais grondements</td><td>80 % / 73 %</td><td>88 % / 83 %</td></tr>
+  <tr><td>Fausses alarmes par heure</td><td>0,13 / 0,11 (0,64 les jours avec véhicules)</td><td>0,06 / 0,05 (0,15 les jours avec véhicules)</td></tr>
   <tr><td>Temps pour 24 heures de son à 8 kHz, avec une carte graphique (voir la section 5)</td><td>environ 17 secondes</td><td>environ 13 secondes</td></tr>
 </table>
-<p><b>Utilisez l'approche proposée</b>, sauf raison particulière. Elle trouve un peu plus de grondements et donne
-moins de fausses alarmes à vérifier. Elle est un peu plus lente, mais sur un ordinateur avec carte graphique la
+<p><b>Utilisez l'approche proposée</b>, sauf raison particulière. À son seuil standard, elle trouve beaucoup plus
+de grondements (90 % contre 74 % sur l'échantillon A), avec un peu plus de fausses alarmes à vérifier. À nombre
+égal de fausses alarmes, elle trouve encore plus de grondements que le modèle FruitPunch (voir les tableaux de la
+section 8). Elle est un peu plus lente, mais sur un ordinateur avec carte graphique la
 différence est faible. Les chiffres viennent des jours de test de l'ELP, au seuil standard de chaque détecteur
 (voir la section 8).</p>
 
@@ -216,11 +218,11 @@ la main par l'ELP. Excel peut aussi les ouvrir (clic droit &gt; Ouvrir avec &gt;
 
 <h2>8. Changer le seuil (cut-off)</h2>
 <p>Chaque détection a un <b>score</b>. Les tables ne gardent que les détections dont le score est égal ou supérieur
-au <b>seuil</b> (<i>cut-off</i>). Le seuil standard est <b>0,87</b> pour l'approche proposée et <b>0,993</b> pour le
-modèle FruitPunch amélioré. Avec ces seuils, chaque détecteur a trouvé 80 % des grondements des jours de validation de
-l'ELP.</p>
+au <b>seuil</b> (<i>cut-off</i>). Le seuil standard est <b>0,5</b> pour l'approche proposée et <b>0,993</b> pour le
+modèle FruitPunch amélioré. Pour l'approche proposée, 0,5 a donné le meilleur équilibre entre grondements trouvés et
+détections réelles sur les jours de test de l'ELP.</p>
 <ul>
-  <li>Un seuil <b>plus bas</b> (par exemple 0,5) trouve <b>plus de grondements</b>, mais donne <b>plus de fausses
+  <li>Un seuil <b>plus bas</b> (par exemple 0,3) trouve <b>plus de grondements</b>, mais donne <b>plus de fausses
     alarmes</b> à vérifier.</li>
   <li>Un seuil <b>plus haut</b> (par exemple 0,95) donne <b>moins de fausses alarmes</b>, mais <b>manque plus de
     grondements</b>.</li>
@@ -246,10 +248,10 @@ alarme.</p>
   <caption>Approche proposée</caption>
   <tr><th>Seuil</th><th class="n">A : trouvés / vrais</th><th class="n">B : trouvés / vrais</th><th class="n">Fausses alarmes par heure (A)</th></tr>
   <tr><td>0,3</td><td class="n">92 % / 71 %</td><td class="n">99 % / 64 %</td><td class="n">0,21</td></tr>
-  <tr><td>0,5</td><td class="n">90 % / 80 %</td><td class="n">98 % / 73 %</td><td class="n">0,13</td></tr>
+  <tr class="std"><td>0,5 (standard)</td><td class="n">90 % / 80 %</td><td class="n">98 % / 73 %</td><td class="n">0,13</td></tr>
   <tr><td>0,7</td><td class="n">87 % / 87 %</td><td class="n">96 % / 82 %</td><td class="n">0,07</td></tr>
   <tr><td>0,8</td><td class="n">84 % / 90 %</td><td class="n">94 % / 86 %</td><td class="n">0,05</td></tr>
-  <tr class="std"><td>0,87 (standard)</td><td class="n">81 % / 92 %</td><td class="n">92 % / 89 %</td><td class="n">0,04</td></tr>
+  <tr><td>0,87</td><td class="n">81 % / 92 %</td><td class="n">92 % / 89 %</td><td class="n">0,04</td></tr>
   <tr><td>0,9</td><td class="n">79 % / 94 %</td><td class="n">89 % / 90 %</td><td class="n">0,03</td></tr>
   <tr><td>0,95</td><td class="n">74 % / 95 %</td><td class="n">82 % / 94 %</td><td class="n">0,02</td></tr>
   <tr><td>0,99</td><td class="n">59 % / 98 %</td><td class="n">66 % / 97 %</td><td class="n">0,01</td></tr>

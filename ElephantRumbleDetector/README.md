@@ -35,7 +35,7 @@ and can be changed in the window (or `--project` / `--deployment` on the command
     `tools\detect_best.py export`): AVES on 500 Hz audio and Dasheng-base (`model\dasheng\dasheng_base.pt`, downloaded
     by the installer) on 1 kHz audio, the 5 AVES heads and 5 Dasheng heads averaged, alarm rule on > 0.2, smooth 9,
     at least 6 frames, gap 3, score = max; every alarm re-scored by 5 EfficientNet-B0 checkers (averaged) on a 32 s
-    spectrogram, final score = sqrt(first stage x checkers), cut-off 0.87. Saves `<recording>.events.npy`
+    spectrogram, final score = sqrt(first stage x checkers), standard cut-off 0.5 (0.87 before December 2026). Saves `<recording>.events.npy`
     (first frame, last frame, first-stage score, final score of every alarm) so the cut-off can be changed later.
     Checked against the lab run: on `nn03g_20230825_134525.wav` the same 7 alarms as `tools\detect_best.py`,
     scores within 0.0002, probabilities within 0.0006.

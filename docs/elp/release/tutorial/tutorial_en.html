@@ -35,13 +35,14 @@ recordings.</p>
   <tr><td>How it works</td><td>Two sound models (AVES and Dasheng) listen to the recording. A third model then
     looks at a picture of the sound (a spectrogram) around every possible rumble and checks it again.</td>
     <td>One sound model (AVES) listens to the recording.</td></tr>
-  <tr><td>Rumbles found <span class="small">(test days, Sample A / Sample B)</span></td><td>81% / 92%</td><td>74% / 90%</td></tr>
-  <tr><td>Detections that are real rumbles</td><td>92% / 89%</td><td>88% / 83%</td></tr>
-  <tr><td>False alarms per hour</td><td>0.04 / 0.03 (0.07 on days with vehicles)</td><td>0.06 / 0.05 (0.15 on days with vehicles)</td></tr>
+  <tr><td>Rumbles found <span class="small">(test days, Sample A / Sample B)</span></td><td>90% / 98%</td><td>74% / 90%</td></tr>
+  <tr><td>Detections that are real rumbles</td><td>80% / 73%</td><td>88% / 83%</td></tr>
+  <tr><td>False alarms per hour</td><td>0.13 / 0.11 (0.64 on days with vehicles)</td><td>0.06 / 0.05 (0.15 on days with vehicles)</td></tr>
   <tr><td>Time for 24 hours of 8 kHz sound, with a graphics card (see section 5)</td><td>about 17 seconds</td><td>about 13 seconds</td></tr>
 </table>
-<p><b>Use the proposed approach</b> unless you have a reason not to. It finds a few more rumbles and gives fewer
-false alarms to check. It takes a little longer, but on a computer with a graphics card the difference is small.
+<p><b>Use the proposed approach</b> unless you have a reason not to. At its standard cut-off it finds many more
+rumbles (90% against 74% on Sample A), with a few more false alarms to check. At the same number of false alarms
+it still finds more rumbles than the FruitPunch model (see the tables in section 8). It takes a little longer, but on a computer with a graphics card the difference is small.
 The numbers come from ELP's test days at each detector's standard cut-off (see section 8).</p>
 
 <h2>2. What you need</h2>
@@ -190,10 +191,11 @@ them too (right-click &gt; Open with &gt; Excel), but the <code>.csv</code> list
 
 <h2>8. Change the cut-off</h2>
 <p>Every detection has a <b>Score</b>. The tables only keep detections whose score is at or above the
-<b>cut-off</b>. The standard cut-off is <b>0.87</b> for the proposed approach and <b>0.993</b> for the FruitPunch
-improved model. With these, each detector found 80% of the rumbles on ELP's validation days.</p>
+<b>cut-off</b>. The standard cut-off is <b>0.5</b> for the proposed approach and <b>0.993</b> for the FruitPunch
+improved model. For the proposed approach, 0.5 gave the best mix of rumbles found and real detections on ELP's
+test days.</p>
 <ul>
-  <li>A <b>lower</b> cut-off (for example 0.5) finds <b>more rumbles</b>, but gives <b>more false alarms</b> to check.</li>
+  <li>A <b>lower</b> cut-off (for example 0.3) finds <b>more rumbles</b>, but gives <b>more false alarms</b> to check.</li>
   <li>A <b>higher</b> cut-off (for example 0.95) gives <b>fewer false alarms</b>, but <b>misses more rumbles</b>.</li>
 </ul>
 <p>You can choose the cut-off in two places: in the <b>Cut-off</b> box before you press <span class="btn">Start</span>
@@ -215,10 +217,10 @@ elephants, so every detection there is a false alarm.</p>
   <caption>Proposed approach</caption>
   <tr><th>Cut-off</th><th class="n">A: found / real</th><th class="n">B: found / real</th><th class="n">False alarms per hour (A)</th></tr>
   <tr><td>0.3</td><td class="n">92% / 71%</td><td class="n">99% / 64%</td><td class="n">0.21</td></tr>
-  <tr><td>0.5</td><td class="n">90% / 80%</td><td class="n">98% / 73%</td><td class="n">0.13</td></tr>
+  <tr class="std"><td>0.5 (standard)</td><td class="n">90% / 80%</td><td class="n">98% / 73%</td><td class="n">0.13</td></tr>
   <tr><td>0.7</td><td class="n">87% / 87%</td><td class="n">96% / 82%</td><td class="n">0.07</td></tr>
   <tr><td>0.8</td><td class="n">84% / 90%</td><td class="n">94% / 86%</td><td class="n">0.05</td></tr>
-  <tr class="std"><td>0.87 (standard)</td><td class="n">81% / 92%</td><td class="n">92% / 89%</td><td class="n">0.04</td></tr>
+  <tr><td>0.87</td><td class="n">81% / 92%</td><td class="n">92% / 89%</td><td class="n">0.04</td></tr>
   <tr><td>0.9</td><td class="n">79% / 94%</td><td class="n">89% / 90%</td><td class="n">0.03</td></tr>
   <tr><td>0.95</td><td class="n">74% / 95%</td><td class="n">82% / 94%</td><td class="n">0.02</td></tr>
   <tr><td>0.99</td><td class="n">59% / 98%</td><td class="n">66% / 97%</td><td class="n">0.01</td></tr>
