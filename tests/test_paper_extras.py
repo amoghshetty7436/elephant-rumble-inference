@@ -130,6 +130,33 @@ def test_paper_extras_and_rebuild_end_to_end(source, monkeypatch):  # noqa: F811
     assert not [p for p, m in before.items() if after.get(p) != m and not p.startswith(mine)]
     assert not [p for p in after if p not in before and not p.startswith(mine)]
 
+    # the published detectors' scorer, with fake tool outputs and the proposed model's raw files
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools", "baselines"))
+    import compare  # noqa: E402
+    bl = source.parent / "baselines"
+    compare.main(["list", "--source", str(source), "--out", str(bl)])
+    listed = compare.read_list(str(bl))
+    assert listed
+    rng = np.random.default_rng(0)
+    for det in ("etm", "dfs"):
+        for p, k, h in listed:
+            (bl / det / p).mkdir(parents=True, exist_ok=True)
+            starts = np.sort(rng.uniform(0, h * 3600 - 10, 20))
+            rows = ["t_start,t_end,f_low,f_high,score"] + \
+                [f"{t:.2f},{t + 6:.2f},10,60,{rng.uniform():.3f}" for t in starts]
+            (bl / det / p / f"{k}.csv").write_text("\n".join(rows) + "\n")
+    compare.main(["score", "--source", str(source), "--out", str(bl), "--proposed", str(raw)])
+    res = json.load(open(bl / "baselines.json"))
+    assert set(res) == {"etm", "dfs", "proposed"}
+    # the proposed model scored by compare.py = its own scoring in paper_extras (same days, rule, cut-off)
+    cut = res["proposed"]["cutoffs"]["at_80"]
+    got = res["proposed"]["sets"]["sampleA"]["at_80"]
+    assert got["recall"] >= 0 and "Proposed approach" in (bl / "baselines.md").read_text()
+    own = json.load(open(paper / "ci.json"))["sets"]["sampleA"][pe.FINAL]["80"]
+    if cut is not None and abs(cut - own["cut"]) < 1e-9:
+        assert got["recall"] == pytest.approx(own["recall"], abs=1e-9)
+        assert got["precision"] == pytest.approx(own["precision"], abs=1e-9)
+
     # a rebuild with other seeds, then the summary over builds
     rb.main(["--source", str(source), "--seeds", "2", "--fake-embedder", "--seed", "10"])
     rr = out / "_rebuild_seed10"
