@@ -89,6 +89,19 @@ nn10a_20201013""".split()
 # The truth table calls this recording 20200428; the sound file (and the schedule) say 20200429.
 NAME_FIXES = {"nn04a_20200428_": "nn04a_20200429_"}
 
+# Test recordings left out of every test score, with the reason. Only for faults in the data
+# found independently of any detector's result (for the paper's methods section).
+EXCLUDED_TEST_FILES = {
+    "nn04a_20200429_221358": "Sample A: its 57 labelled rumbles are not in the audio at their labelled times "
+                             "(checked in Raven, 2026-12-04); the sound file is named nn04a_20200428_221358",
+}
+
+
+def excluded_signature():
+    """What changes when the list above changes: stored with saved test scores, so they are redone."""
+    return sorted(EXCLUDED_TEST_FILES)
+
+
 SAMPLE_B_ODD_DAY = "nn08c_20230104"  # reported with and without
 THRESHOLD_STEP = 0.01  # ELP scoring sweep; the F1 rule still picks from multiples of 0.05
 

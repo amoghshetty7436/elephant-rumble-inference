@@ -105,6 +105,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--conf", type=float, default=0.01)
     ap.add_argument("--batch", type=int, default=32)
+    ap.add_argument("--limit", type=int, help="only the first N files (a quick check before the full run)")
     ap.add_argument("--device", default=None, help="e.g. 0 or cpu (default: ultralytics picks)")
     a = ap.parse_args(argv)
 
@@ -117,6 +118,8 @@ def main(argv=None):
 
     with open(a.list, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
+    if a.limit:
+        rows = rows[:a.limit]
     t_start = time.time()
     for i, row in enumerate(rows):
         out = os.path.join(a.out, row["pool"], row["key"] + ".csv")

@@ -113,6 +113,34 @@ def read_detections(folder, files):
     return out
 
 
+PROPOSED_SPLITS = {"validation": VALIDATION, "sampleA": ("sampleA",), "sampleB": ("sampleB",), "vehicle": ("vehicle",)}
+
+
+def read_proposed(folder):
+    """The proposed model's alarms from paper_extras.py's raw dump: ({(pool, key): (starts, ends,
+    scores)} in seconds, set of the recordings it scored). Ends are given back as the start of
+    the last 0.64 s step, as Truth.match counts them, so the matching is exactly round 2's."""
+    import numpy as np
+    dets, scored = {}, set()
+    for split in PROPOSED_SPLITS:
+        per = os.path.join(folder, f"{split}_per_recording.csv")
+        det = os.path.join(folder, f"{split}_detections.csv")
+        if not (os.path.exists(per) and os.path.exists(det)):
+            return None, None
+        with open(per, newline="") as f:
+            for r in csv.DictReader(f):
+                scored.add((r["pool"], r["recording"]))
+        rows = {}
+        with open(det, newline="") as f:
+            for r in csv.DictReader(f):
+                rows.setdefault((r["pool"], r["recording"]), []).append(
+                    (float(r["start_s"]), float(r["end_s"]) - dc.FRAME_SECONDS, float(r["score"])))
+        for k, v in rows.items():
+            dets[k] = tuple(np.array(c, dtype=np.float64) for c in zip(*v))
+    empty = tuple(np.zeros(0) for _ in range(3))
+    return {k: dets.get(k, empty) for k in scored}, scored
+
+
 def sweep(truth, dets):
     """Precision, recall and false alarms per hour at every cut-off in THRESHOLDS.
     Each box (EarthToolsMaker) or 10 s chunk (DeepForestSound) is one detection, as the
@@ -184,12 +212,26 @@ def cmd_score(a):
               "sampleB_no_odd": f"Sample B without {dc.SAMPLE_B_ODD_DAY}", "sampleA": "Test 2: Sample A (all days)",
               "sampleA_unseen_by_etm": "Sample A, days EarthToolsMaker never trained on",
               "vehicle": "Vehicle (false alarms per hour only)"}
+    proposed, dropped = None, []
+    if a.proposed:
+        proposed, scored = read_proposed(a.proposed)
+        if proposed is None:
+            dc.log(f"the proposed model's raw files are not in {a.proposed} yet: run paper_extras.py dump first")
+        else:
+            # every detector on exactly the recordings the proposed model was scored on
+            for n in sets:
+                dropped += [f"{n}: {p}/{k}" for p, k, _ in sets[n] if (p, k) not in scored]
+                sets[n] = [f for f in sets[n] if (f[0], f[1]) in scored]
+            dc.log(f"proposed model: {len(scored)} recordings; {len(dropped)} listed recordings left out of every set")
     truths = {n: im.Truth(pools, fs) for n, fs in sets.items() if fs}
     os.makedirs(os.path.join(a.out, "curves"), exist_ok=True)
 
     result, md = {}, []
-    for det, spec in DETECTORS.items():
-        dets = read_detections(os.path.join(a.out, det), listed)
+    detectors = dict(DETECTORS)
+    if proposed is not None:
+        detectors["proposed"] = dict(name="Proposed approach (ours)", own_cutoff=0.5)
+    for det, spec in detectors.items():
+        dets = proposed if det == "proposed" else read_detections(os.path.join(a.out, det), listed)
         if dets is None:
             dc.log(f"{spec['name']}: not every listed file has been run yet, skipped")
             continue
@@ -221,11 +263,11 @@ def cmd_score(a):
            "\"Sample A (all days)\" number is flattered, use the unseen-days column.", ""] + head
     for det, res in result.items():
         for c in ("at_80", "at_85", "own"):
-            md.append(f"| {DETECTORS[det]['name']} | {c.replace('at_', '')}{'% recall' if c != 'own' else ''} "
+            md.append(f"| {detectors[det]['name']} | {c.replace('at_', '')}{'% recall' if c != 'own' else ''} "
                       f"({fmt(res['cutoffs'][c], 3)}) | "
                       + " | ".join(cell(res["sets"][n][c], n == "vehicle") if n in res["sets"] else "-"
                                    for n in sets) + " |")
-        md.append(f"| {DETECTORS[det]['name']} | highest recall at any cut-off | "
+        md.append(f"| {detectors[det]['name']} | highest recall at any cut-off | "
                   + " | ".join(fmt(res["sets"][n]["max_recall"]) if n in res["sets"] and n != "vehicle" else "-"
                                for n in sets) + " |")
     if a.ours:
@@ -244,6 +286,10 @@ def cmd_score(a):
     md += ["", "Days and rumbles per set: " + ", ".join(
         f"{titles[n]} {len(fs)} files / {truths[n].n} rumbles" for n, fs in sets.items() if n in truths), "",
         "Precision-recall curves: curves\\<detector>_<set>.csv."]
+    if proposed is not None:
+        md += ["", "All detectors are scored on the recordings the proposed model was scored on (its own validation "
+               "and test days; \"own\" for the proposed approach is 0.5, the detector's default). "
+               f"Listed recordings left out: {len(dropped)}" + (": " + "; ".join(dropped[:20]) if dropped else "") + "."]
     with open(os.path.join(a.out, "baselines.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md) + "\n")
     with open(os.path.join(a.out, "baselines.json"), "w", encoding="utf-8") as f:
@@ -257,6 +303,8 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["list", "score"])
     ap.add_argument("--source", default=dc.DEFAULT_SOURCE, help="dataset folder (as for dataset_configs.py)")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--proposed", help="paper_extras.py's raw folder of the proposed model "
+                    "(<Configurations>\\_paper\\raw\\late_ens_plus_efficientnet_b0_x5)")
     ap.add_argument("--ours", help="study.py's final.json, to print our final model's numbers alongside")
     a = ap.parse_args(argv)
     {"list": cmd_list, "score": cmd_score}[a.cmd](a)
