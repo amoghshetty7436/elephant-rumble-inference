@@ -61,11 +61,23 @@ def test_spans_cross_file_boundary():
 
 
 def test_review_tables(tmp_path):
+    import wave
     truth, res = make(tmp_path)
+    audio = tmp_path / "audio"
+    audio.mkdir()
+    for name, secs in (("dz_20120201_000000", 1000), ("dz_20120222_134648", 50)):
+        with wave.open(str(audio / (name + ".wav")), "wb") as w:   # 1000 s at 10 Hz: tiny files, real lengths
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(10); w.writeframes(b"\0\0" * 10 * secs)
     out = tmp_path / "out"
-    sl.main(["--app", APP, "--truth", str(truth), "--results", str(res), "--out", str(out), "--tables", "0.5"])
-    det = (out / "raven" / "fpi_0.5" / "dz_20120201_000000.fpi_0.5.detections.txt").read_text().splitlines()
-    assert det[0].startswith("Selection\tView")
-    assert [r.split("\t")[-1] for r in det[1:]] == ["rumble", "false alarm"]
-    miss = (out / "raven" / "fpi_0.5" / "dz_20120201_000000.fpi_0.5.missed_rumbles.txt").read_text().splitlines()
+    sl.main(["--app", APP, "--truth", str(truth), "--results", str(res), "--out", str(out), "--tables", "0.5",
+             "--audio", str(audio)])
+    det = [r.split("\t") for r in (out / "raven" / "fpi_0.5_detections.txt").read_text().splitlines()]
+    assert det[0] == sl.RAVEN
+    assert [r[-1] for r in det[1:]] == ["rumble", "false alarm", "rumble"]   # both recordings in one table
+    assert det[1][7] == str(audio / "dz_20120201_000000.wav")
+    last = det[3]
+    assert last[9] == "dz_20120222_134648.wav"
+    # second recording: Begin Time = 1000 s (length of the first file) + its offset in its own file
+    assert abs(float(last[3]) - (1000 + float(last[8]))) < 1e-6
+    miss = (out / "raven" / "fpi_0.5_missed_rumbles.txt").read_text().splitlines()
     assert len(miss) == 2 and miss[1].split("\t")[3] == "500.000"

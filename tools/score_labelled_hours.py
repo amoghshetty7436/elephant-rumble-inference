@@ -248,36 +248,75 @@ def score_model(res, truth_by_file, windows, cutoffs):
 
 
 RAVEN = ["Selection", "View", "Channel", "Begin Time (s)", "End Time (s)", "Low Freq (Hz)", "High Freq (Hz)",
-         "Begin File", "File Offset (s)", "Score", "Result"]
+         "Begin Path", "File Offset (s)", "Begin File", "Score", "Result"]
+AUDIO_EXT = (".wav", ".flac", ".aif", ".aiff")
 
 
-def write_review_tables(res, per_file, cutoffs, folder):
-    """Per recording and cut-off, two Raven tables to open with that recording: the detections in the
-    labelled hours (Result = found a rumble / false alarm) and the labelled rumbles it missed."""
+def find_audio_paths(folders):
+    """recording name -> full path of its sound file, from the given folders (searched recursively)."""
+    found = {}
+    for folder in folders:
+        if not folder:
+            continue
+        if os.path.isfile(folder):
+            found.setdefault(norm_name(folder), os.path.abspath(folder))
+            continue
+        for p in sorted(glob.glob(os.path.join(folder, "**", "*"), recursive=True)):
+            if p.lower().endswith(AUDIO_EXT):
+                found.setdefault(norm_name(p), os.path.abspath(p))
+    return found
+
+
+def audio_seconds(path, fallback):
+    """Exact length of a sound file (so Raven's running time lines up); the probs length if unreadable."""
+    try:
+        import soundfile
+        return soundfile.info(path).duration
+    except Exception:
+        pass
+    try:
+        import wave
+        with wave.open(path) as w:
+            return w.getnframes() / float(w.getframerate())
+    except Exception:
+        return fallback
+
+
+def write_review_tables(res, per_file, cutoffs, folder, audio):
+    """Per cut-off, two Raven tables covering every recording: <key>_<c>_detections.txt (every detection
+    in the labelled hours; Result = rumble / false alarm) and <key>_<c>_missed_rumbles.txt. Begin Path
+    holds each recording's full path and Begin Time runs on across the recordings in name order, as in
+    a Raven multi-file table, so dropping the table into Raven opens the recordings with it."""
+    os.makedirs(folder, exist_ok=True)
+    files = sorted(per_file, key=lambda x: x[0])
+    offsets, t = {}, 0.0
+    for fname, *_ in files:
+        offsets[fname] = t
+        prob = np.load(res.files[fname] + res.rd.PROBS_SUFFIX, mmap_mode="r")
+        t += audio_seconds(audio.get(fname, ""), len(prob) * res.rd.FRAME_SECONDS)
     written = []
     for c in cutoffs:
-        d_out = os.path.join(folder, f"{res.key}_{c:g}")
-        os.makedirs(d_out, exist_ok=True)
-        for fname, alarms, tb, _, _ in per_file:
+        det_rows, miss_rows = [], []
+        for fname, alarms, tb, _, _ in files:
             d = alarms[alarms[:, 2] >= c] if len(alarms) else np.zeros((0, 3))
+            d = d[np.argsort(d[:, 0])] if len(d) else d
             dh, th = match(d[:, :2], tb)
-            path = os.path.join(d_out, f"{fname}.{res.key}_{c:g}.detections.txt")
-            with open(path, "w", newline="", encoding="utf-8") as f:
-                w = csv.writer(f, delimiter="\t")
-                w.writerow(RAVEN)
-                for i, (row, hit) in enumerate(zip(d, dh), 1):
-                    w.writerow([i, "Spectrogram 1", 1, f"{row[0]:.3f}", f"{row[1]:.3f}", DET_FREQ[0], DET_FREQ[1],
-                                fname + ".wav", f"{row[0]:.3f}", f"{row[2]:.4f}",
-                                "rumble" if hit else "false alarm"])
-            miss = [t for t, h in zip(tb, th) if not h]
-            path2 = os.path.join(d_out, f"{fname}.{res.key}_{c:g}.missed_rumbles.txt")
-            with open(path2, "w", newline="", encoding="utf-8") as f:
-                w = csv.writer(f, delimiter="\t")
-                w.writerow(RAVEN)
-                for i, t in enumerate(miss, 1):
-                    w.writerow([i, "Spectrogram 1", 1, f"{t['t0']:.3f}", f"{t['t1']:.3f}", f"{t['f0']:.1f}",
-                                f"{t['f1']:.1f}", fname + ".wav", f"{t['t0']:.3f}", "", "missed"])
+            path, base, off = audio.get(fname, fname + ".wav"), os.path.basename(audio.get(fname, fname + ".wav")), offsets[fname]
+            for row, hit in zip(d, dh):
+                det_rows.append([off + row[0], off + row[1], DET_FREQ[0], DET_FREQ[1], path, row[0], base,
+                                 f"{row[2]:.4f}", "rumble" if hit else "false alarm"])
+            miss = sorted((tt for tt, h in zip(tb, th) if not h), key=lambda x: x["t0"])
+            for tt in miss:
+                miss_rows.append([off + tt["t0"], off + tt["t1"], tt["f0"], tt["f1"], path, tt["t0"], base, "",
+                                  "missed"])
             written.append((res.key, c, fname, len(d), int(dh.sum()), len(miss)))
+        for suffix, rows in (("detections", det_rows), ("missed_rumbles", miss_rows)):
+            with open(os.path.join(folder, f"{res.key}_{c:g}_{suffix}.txt"), "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f, delimiter="\t")
+                w.writerow(RAVEN)
+                for i, r in enumerate(rows, 1):
+                    w.writerow([i, "Spectrogram 1", 1, f"{r[0]:.3f}", f"{r[1]:.3f}", f"{r[2]:.1f}", f"{r[3]:.1f}",
+                                r[4], f"{r[5]:.3f}", r[6], r[7], r[8]])
     return written
 
 
@@ -305,6 +344,9 @@ def main(argv=None):
     ap.add_argument("--tables", type=float, nargs="*", default=None,
                     help="cut-offs to write Raven review tables at (default: each detector's standard cut-off, 0.5, and 0.87 for the proposed approach;"
                          " --tables with no value writes none)")
+    ap.add_argument("--audio", nargs="*", default=None,
+                    help="folder(s) holding the recordings, for the Begin Path column of the Raven tables"
+                         " (default: the folders the detector was run on, from detector.json)")
     a = ap.parse_args(argv)
     sys.path.insert(0, os.path.abspath(a.app))
     import rumble_detector as rd  # noqa: E402  the detector's own alarm rule and file names
@@ -324,7 +366,11 @@ def main(argv=None):
         cutoffs = sorted(set(GRID + [res.cut_off, 0.5, 0.8, 0.87]))
         rows, days, missing, outside, per_file = score_model(res, truth_by_file, windows, cutoffs)
         tcuts = sorted({res.cut_off, 0.5} | ({0.87} if res.key == "proposed" else set())) if a.tables is None else a.tables
-        for key, c, fname, nd, ntp, nmiss in write_review_tables(res, per_file, tcuts, os.path.join(a.out, "raven")):
+        audio = find_audio_paths(a.audio if a.audio is not None else res.info.get("inputs", [])) if tcuts else {}
+        if tcuts and not audio:
+            log(f"{res.label}: recordings not found, so Begin Path holds only file names (use --audio)")
+        for key, c, fname, nd, ntp, nmiss in write_review_tables(res, per_file, tcuts, os.path.join(a.out, "raven"),
+                                                                 audio):
             tables_written.append((key, c, fname, nd, ntp, nmiss))
         all_rows += rows
         all_days += days
@@ -365,10 +411,12 @@ def main(argv=None):
     md.append("- Full precision-recall data: pr_<model>.csv; every model and cut-off: scores.csv.")
     if tables_written:
         md += ["", "## Raven review tables", "",
-               "In raven\\<detector>_<cut-off>\\: per recording, <recording>.<detector>_<cut-off>.detections.txt (every "
-               "detection in the labelled hours; the Result column says rumble or false alarm) and "
-               "<recording>.<detector>_<cut-off>.missed_rumbles.txt (labelled rumbles it did not find). Open the "
-               "recording in Raven, then File > Open Selection Table. Detections cover the labelled hours only.", "",
+               "In raven\\: two tables per detector and cut-off, each covering all the recordings: "
+               "<detector>_<cut-off>_detections.txt (every detection in the labelled hours; the Result column says "
+               "rumble or false alarm) and <detector>_<cut-off>_missed_rumbles.txt (labelled rumbles it did not "
+               "find). Begin Path holds each recording's full path and Begin Time runs on across the recordings, "
+               "so dragging a table into Raven (or File > Open Selection Table) opens the recordings with it. "
+               "Detections cover the labelled hours only. Counts per recording:", "",
                "| Detector | Cut-off | Recording | Detections | On a rumble | False alarms | Rumbles missed |",
                "|---|---|---|---|---|---|---|"]
         for key, c, fname, nd, ntp, nmiss in tables_written:
