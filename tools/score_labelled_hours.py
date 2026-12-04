@@ -244,7 +244,41 @@ def score_model(res, truth_by_file, windows, cutoffs):
             s["hours"] = round(s["hours"], 3)
             days.append(s)
     outside = sum(x[4] for x in per_file)
-    return rows, days, missing, outside
+    return rows, days, missing, outside, per_file
+
+
+RAVEN = ["Selection", "View", "Channel", "Begin Time (s)", "End Time (s)", "Low Freq (Hz)", "High Freq (Hz)",
+         "Begin File", "File Offset (s)", "Score", "Result"]
+
+
+def write_review_tables(res, per_file, cutoffs, folder):
+    """Per recording and cut-off, two Raven tables to open with that recording: the detections in the
+    labelled hours (Result = found a rumble / false alarm) and the labelled rumbles it missed."""
+    written = []
+    for c in cutoffs:
+        d_out = os.path.join(folder, f"{res.key}_{c:g}")
+        os.makedirs(d_out, exist_ok=True)
+        for fname, alarms, tb, _, _ in per_file:
+            d = alarms[alarms[:, 2] >= c] if len(alarms) else np.zeros((0, 3))
+            dh, th = match(d[:, :2], tb)
+            path = os.path.join(d_out, f"{fname}.{res.key}_{c:g}.detections.txt")
+            with open(path, "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f, delimiter="\t")
+                w.writerow(RAVEN)
+                for i, (row, hit) in enumerate(zip(d, dh), 1):
+                    w.writerow([i, "Spectrogram 1", 1, f"{row[0]:.3f}", f"{row[1]:.3f}", DET_FREQ[0], DET_FREQ[1],
+                                fname + ".wav", f"{row[0]:.3f}", f"{row[2]:.4f}",
+                                "rumble" if hit else "false alarm"])
+            miss = [t for t, h in zip(tb, th) if not h]
+            path2 = os.path.join(d_out, f"{fname}.{res.key}_{c:g}.missed_rumbles.txt")
+            with open(path2, "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f, delimiter="\t")
+                w.writerow(RAVEN)
+                for i, t in enumerate(miss, 1):
+                    w.writerow([i, "Spectrogram 1", 1, f"{t['t0']:.3f}", f"{t['t1']:.3f}", f"{t['f0']:.1f}",
+                                f"{t['f1']:.1f}", fname + ".wav", f"{t['t0']:.3f}", "", "missed"])
+            written.append((res.key, c, fname, len(d), int(dh.sum()), len(miss)))
+    return written
 
 
 def fmt(r):
@@ -268,6 +302,9 @@ def main(argv=None):
     ap.add_argument("--truth", required=True, help="folder of the labelled-hour Raven tables")
     ap.add_argument("--results", nargs="+", required=True, help="results folders of rumble_detector.py run")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--tables", type=float, nargs="*", default=None,
+                    help="cut-offs to write Raven review tables at (default: each detector's standard cut-off, 0.5, and 0.87 for the proposed approach;"
+                         " --tables with no value writes none)")
     a = ap.parse_args(argv)
     sys.path.insert(0, os.path.abspath(a.app))
     import rumble_detector as rd  # noqa: E402  the detector's own alarm rule and file names
@@ -281,11 +318,14 @@ def main(argv=None):
         truth_by_file.setdefault(b["file"], []).append(b)
     log(f"{len(boxes)} truth boxes in {len(windows)} tables, {len(truth_by_file)} recordings")
 
-    all_rows, all_days, summary = [], [], []
+    all_rows, all_days, summary, tables_written = [], [], [], []
     for folder in a.results:
         res = Results(folder, rd)
         cutoffs = sorted(set(GRID + [res.cut_off, 0.5, 0.8, 0.87]))
-        rows, days, missing, outside = score_model(res, truth_by_file, windows, cutoffs)
+        rows, days, missing, outside, per_file = score_model(res, truth_by_file, windows, cutoffs)
+        tcuts = sorted({res.cut_off, 0.5} | ({0.87} if res.key == "proposed" else set())) if a.tables is None else a.tables
+        for key, c, fname, nd, ntp, nmiss in write_review_tables(res, per_file, tcuts, os.path.join(a.out, "raven")):
+            tables_written.append((key, c, fname, nd, ntp, nmiss))
         all_rows += rows
         all_days += days
         write_csv(os.path.join(a.out, f"pr_{res.key}.csv"), rows)
@@ -323,6 +363,16 @@ def main(argv=None):
     if skipped:
         md.append(f"- Tables whose names give no hours, not used: {', '.join(skipped)}.")
     md.append("- Full precision-recall data: pr_<model>.csv; every model and cut-off: scores.csv.")
+    if tables_written:
+        md += ["", "## Raven review tables", "",
+               "In raven\\<detector>_<cut-off>\\: per recording, <recording>.<detector>_<cut-off>.detections.txt (every "
+               "detection in the labelled hours; the Result column says rumble or false alarm) and "
+               "<recording>.<detector>_<cut-off>.missed_rumbles.txt (labelled rumbles it did not find). Open the "
+               "recording in Raven, then File > Open Selection Table. Detections cover the labelled hours only.", "",
+               "| Detector | Cut-off | Recording | Detections | On a rumble | False alarms | Rumbles missed |",
+               "|---|---|---|---|---|---|---|"]
+        for key, c, fname, nd, ntp, nmiss in tables_written:
+            md.append(f"| {key} | {c:g} | {fname} | {nd} | {ntp} | {nd - ntp} | {nmiss} |")
     with open(os.path.join(a.out, "report.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md) + "\n")
     print("\n".join(md))

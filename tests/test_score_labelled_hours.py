@@ -58,3 +58,14 @@ def test_spans_cross_file_boundary():
                 + __import__("datetime").timedelta(hours=14))]
     # the second file starts 13:46:48, so only its first 792 s are inside 00-14 h
     assert sl.labelled_spans(windows, "dz_20120222_134648", 10 * 3600) == [(0.0, 792.0)]
+
+
+def test_review_tables(tmp_path):
+    truth, res = make(tmp_path)
+    out = tmp_path / "out"
+    sl.main(["--app", APP, "--truth", str(truth), "--results", str(res), "--out", str(out), "--tables", "0.5"])
+    det = (out / "raven" / "fpi_0.5" / "dz_20120201_000000.fpi_0.5.detections.txt").read_text().splitlines()
+    assert det[0].startswith("Selection\tView")
+    assert [r.split("\t")[-1] for r in det[1:]] == ["rumble", "false alarm"]
+    miss = (out / "raven" / "fpi_0.5" / "dz_20120201_000000.fpi_0.5.missed_rumbles.txt").read_text().splitlines()
+    assert len(miss) == 2 and miss[1].split("\t")[3] == "500.000"
