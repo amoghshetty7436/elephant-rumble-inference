@@ -284,7 +284,8 @@ def audio_seconds(path, fallback):
 
 def write_review_tables(res, per_file, cutoffs, folder, audio):
     """Per cut-off, two Raven tables covering every recording: <key>_<c>_detections.txt (every detection
-    in the labelled hours; Result = rumble / false alarm) and <key>_<c>_missed_rumbles.txt. Begin Path
+    in the labelled hours; Result = rumble / false alarm), <key>_<c>_false_alarms.txt (only those) and
+    <key>_<c>_missed_rumbles.txt. Begin Path
     holds each recording's full path and Begin Time runs on across the recordings in name order, as in
     a Raven multi-file table, so dropping the table into Raven opens the recordings with it."""
     os.makedirs(folder, exist_ok=True)
@@ -310,7 +311,8 @@ def write_review_tables(res, per_file, cutoffs, folder, audio):
                 miss_rows.append([off + tt["t0"], off + tt["t1"], tt["f0"], tt["f1"], path, tt["t0"], base, "",
                                   "missed"])
             written.append((res.key, c, fname, len(d), int(dh.sum()), len(miss)))
-        for suffix, rows in (("detections", det_rows), ("missed_rumbles", miss_rows)):
+        fa_rows = [r for r in det_rows if r[8] == "false alarm"]
+        for suffix, rows in (("detections", det_rows), ("false_alarms", fa_rows), ("missed_rumbles", miss_rows)):
             with open(os.path.join(folder, f"{res.key}_{c:g}_{suffix}.txt"), "w", newline="", encoding="utf-8") as f:
                 w = csv.writer(f, delimiter="\t")
                 w.writerow(RAVEN)
@@ -413,7 +415,8 @@ def main(argv=None):
         md += ["", "## Raven review tables", "",
                "In raven\\: two tables per detector and cut-off, each covering all the recordings: "
                "<detector>_<cut-off>_detections.txt (every detection in the labelled hours; the Result column says "
-               "rumble or false alarm) and <detector>_<cut-off>_missed_rumbles.txt (labelled rumbles it did not "
+               "rumble or false alarm), <detector>_<cut-off>_false_alarms.txt (only the false alarms) and "
+               "<detector>_<cut-off>_missed_rumbles.txt (labelled rumbles it did not "
                "find). Begin Path holds each recording's full path and Begin Time runs on across the recordings, "
                "so dragging a table into Raven (or File > Open Selection Table) opens the recordings with it. "
                "Detections cover the labelled hours only. Counts per recording:", "",

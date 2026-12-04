@@ -79,5 +79,7 @@ def test_review_tables(tmp_path):
     assert last[9] == "dz_20120222_134648.wav"
     # second recording: Begin Time = 1000 s (length of the first file) + its offset in its own file
     assert abs(float(last[3]) - (1000 + float(last[8]))) < 1e-6
+    fa = (out / "raven" / "fpi_0.5_false_alarms.txt").read_text().splitlines()
+    assert len(fa) == 2 and fa[1].split("\t")[-1] == "false alarm" and fa[1].split("\t")[0] == "1"
     miss = (out / "raven" / "fpi_0.5_missed_rumbles.txt").read_text().splitlines()
     assert len(miss) == 2 and miss[1].split("\t")[3] == "500.000"
