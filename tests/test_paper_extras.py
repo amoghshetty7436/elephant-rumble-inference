@@ -157,6 +157,24 @@ def test_paper_extras_and_rebuild_end_to_end(source, monkeypatch):  # noqa: F811
         assert got["recall"] == pytest.approx(own["recall"], abs=1e-9)
         assert got["precision"] == pytest.approx(own["precision"], abs=1e-9)
 
+    # leaving a test recording out (faulty labels) redoes every saved test score without it
+    gone = sorted(json.load(open(paper / "ci.json"))["sets"]["sampleA"][pe.FINAL]["80"].get("files", [])) or None
+    lab_keys = [k for p, k, _ in compare.read_list(str(bl)) if p == "sampleB" and k not in dc.EXCLUDED_TEST_FILES]
+    drop = lab_keys[0]
+    before_list = dict(dc.EXCLUDED_TEST_FILES)
+    monkeypatch.setattr(dc, "EXCLUDED_TEST_FILES", {**before_list, drop: "test: labels do not match"})
+    r2.main(["final", "--source", str(source), "--seeds", "2", "--fake-embedder", "--archs", "efficientnet_b0",
+             "--skip", "dasheng06b", "dasheng_ft"])
+    fin2 = json.load(open(out / "_round2" / "final.json"))
+    assert all(v["excluded_tests"] == sorted([drop, *before_list]) for v in fin2.values())
+    pe.main(["dump", "--source", str(source), "--seeds", "2", "--fake-embedder"])
+    rec = (raw / "sampleB_per_recording.csv").read_text()
+    assert drop not in rec and lab_keys[1] in rec
+    pe.main(["all", "--source", str(source), "--seeds", "2", "--fake-embedder", "--subsets", "2", "--boot", "50"])
+    assert "left out" in (paper / "paper_extras.md").read_text()
+    assert gone is None or drop not in gone
+    monkeypatch.setattr(dc, "EXCLUDED_TEST_FILES", before_list)
+
     # a rebuild with other seeds, then the summary over builds
     rb.main(["--source", str(source), "--seeds", "2", "--fake-embedder", "--seed", "10"])
     rr = out / "_rebuild_seed10"

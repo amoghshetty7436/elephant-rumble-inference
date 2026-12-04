@@ -286,6 +286,9 @@ def part_dump(lab, a):
             lab.write_csv(os.path.join(folder, f"{split}_per_recording.csv"),
                           ["pool", "recording", "recall_target", "cut_off", "hours", "detections",
                            "true_detections", "rumbles_found", "rumbles"], per)
+            if not rows:
+                lines.append(f"| {name} | {split} | 0 | 0 | 0 | - |")
+                continue
             sw = cd.sweep_events(lab.truth(split), ev)
             keys = ["threshold", "detections", "true_detections", "fp", "rumbles_found", "precision", "recall",
                     "fp_per_hour"]
@@ -621,7 +624,9 @@ def part_breakdown(lab, a):
 def write_md(lab, sections):
     head = ["# Extra analyses for the paper", "",
             f"Written {time.strftime('%Y-%m-%d %H:%M')} by tools/paper_extras.py from round 2's saved models. "
-            "Nothing here was used to choose the final model.", ""]
+            "Nothing here was used to choose the final model.", ""] + \
+        ([f"Test recordings left out (faulty labels, see dataset_configs.EXCLUDED_TEST_FILES): "
+          + "; ".join(f"{k}: {v}" for k, v in dc.EXCLUDED_TEST_FILES.items()), ""] if dc.EXCLUDED_TEST_FILES else [])
     with lab.w.open(os.path.join(lab.paper, "paper_extras.md")) as f:
         f.write("\n".join(head + [ln for p in PARTS for ln in sections.get(p, [])]) + "\n")
 
@@ -662,6 +667,10 @@ def main(argv=None):
         if FINAL not in lab._res:
             sys.exit(f"round 2's final model {FINAL} has no results yet: run round2.py first")
         done = lab.jload(os.path.join(paper, "sections.json")) or {}
+        if done.get("_excluded_tests", []) != dc.excluded_signature():
+            log(f"test recordings left out changed to {dc.excluded_signature()}: every part is redone")
+            done = {}
+        done["_excluded_tests"] = dc.excluded_signature()
         todo = PARTS if a.part == "all" else [a.part]
         fns = dict(dump=part_dump, ci=part_ci, ensemble=part_ensemble, fusion=part_fusion, matching=part_matching,
                    breakdown=part_breakdown)

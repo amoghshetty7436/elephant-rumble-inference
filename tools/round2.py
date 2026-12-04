@@ -685,7 +685,8 @@ def cmd_final(lab):
     old = lab.jload(os.path.join(lab.root, "final.json")) or {}
     for r in rs:
         name = r["name"]
-        if name in old and old[name].get("finished_validation") == r["finished"]:
+        if name in old and old[name].get("finished_validation") == r["finished"] and \
+                old[name].get("excluded_tests", []) == dc.excluded_signature():
             res = old[name]["sets"]
         else:
             lab.report(f"tests: {name}")
@@ -710,7 +711,7 @@ def cmd_final(lab):
             except Exception:
                 record_failure(lab, f"tests for {name}")
                 continue
-        out[name] = {"sets": res, "finished_validation": r["finished"]}
+        out[name] = {"sets": res, "finished_validation": r["finished"], "excluded_tests": dc.excluded_signature()}
         st.wjson(lab.w, os.path.join(lab.root, "final.json"), out)
         cells = []
         for key, _ in TEST_SETS:

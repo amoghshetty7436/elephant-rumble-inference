@@ -174,7 +174,8 @@ def evaluate(lab, rule, groups):
 
 def run_condition(a, pools, root, name, cond, groups, rule):
     me = os.path.join(a.out, ROOT_NAME, name)
-    if os.path.exists(os.path.join(me, "results.json")):
+    rp = os.path.join(me, "results.json")
+    if os.path.exists(rp) and json.load(open(rp)).get("excluded_tests", []) == dc.excluded_signature():
         log(f"{name}: done before")
         return
     forbidden = [dc.ORIGINAL_DATA, os.path.join(root, "Training"), os.path.join(root, "Testing")]
@@ -193,6 +194,7 @@ def run_condition(a, pools, root, name, cond, groups, rule):
         res = evaluate(lab, rule, groups)
         res["condition"] = None if cond is None else {"kind": cond[0], "value": cond[1]}
         res["minutes"] = round((time.time() - t0) / 60, 1)
+        res["excluded_tests"] = dc.excluded_signature()
         for base in ("aves", "dasheng"):
             tj = os.path.join(lab.dir(base), "training.json")
             if cond is not None and os.path.exists(tj):

@@ -873,6 +873,8 @@ class Lab:
     def use_setup(self, sid):
         self.setup_id = sid
         self.cfg = json.load(open(os.path.join(self.setups[sid], "config.json")))
+        for t in self.cfg.get("tests", []):        # recordings with faulty labels (dataset_configs.py)
+            t["files"] = {p: [k for k in ks if k not in dc.EXCLUDED_TEST_FILES] for p, ks in t["files"].items()}
         self.heldout = heldout_days(self.cfg, self.pools)
         self.aug = Augmenter(self)
 
